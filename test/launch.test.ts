@@ -102,6 +102,18 @@ describe('launch screen', () => {
 		expect(move.finish).toHaveBeenCalled();
 	});
 
+	it('skips to the end on a click alone, as a screen reader sends it', () => {
+		launch();
+		const move = animation();
+		window.launchExit!(() => [move] as unknown as Animation[]);
+		const heard = vi.fn();
+		addEventListener('click', heard, true);
+		copy()!.dispatchEvent(new MouseEvent('click'));
+		expect(move.finish).toHaveBeenCalled();
+		expect(heard).not.toHaveBeenCalled();
+		removeEventListener('click', heard, true);
+	});
+
 	it('skips to the end when the window turns', () => {
 		launch();
 		const move = animation();

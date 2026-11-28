@@ -104,7 +104,7 @@
 					pressed = false;
 					close();
 				};
-				// Taps and keys during the launch are the copy's alone. Nothing registered after this sees
+				// Taps, keys, and clicks during the launch are the copy's alone. Nothing registered after this sees
 				// them, such as the side ad's wait for the player's first tap or key.
 				const own = (event) => event.stopImmediatePropagation();
 				const listeners = {
@@ -121,6 +121,9 @@
 					},
 					click: (event) => {
 						own(event);
+						// A screen reader clicks with no press before it; that click skips like a tap.
+						tapped = true;
+						skip();
 						release();
 					},
 					pointercancel: (event) => {
