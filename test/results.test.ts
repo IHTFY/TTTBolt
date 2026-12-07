@@ -7,7 +7,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve));
 let added: HTMLScriptElement[];
 let unmountPage: (() => void) | undefined;
 
-afterEach(() => {
+function cleanUp() {
 	unmountPage?.();
 	unmountPage = undefined;
 	vi.restoreAllMocks();
@@ -16,7 +16,9 @@ afterEach(() => {
 	localStorage.clear();
 	document.documentElement.classList.remove('ad-free');
 	document.body.innerHTML = '';
-});
+}
+
+afterEach(cleanUp);
 
 // Mounts the page as the layout does, with a saved ad-free token that the stubbed loader will
 // judge when the test lets it answer.
@@ -77,11 +79,6 @@ describe('results screen ad', () => {
 			[1280, 800],
 			[2560, 1440]
 		] as const;
-		const close = () => {
-			unmountPage?.();
-			unmountPage = undefined;
-			localStorage.clear();
-		};
 		for (const [width, height] of sizes) {
 			vi.stubGlobal('innerWidth', width);
 			vi.stubGlobal('innerHeight', height);
@@ -89,16 +86,17 @@ describe('results screen ad', () => {
 			expect(document.querySelector(RESULTS_BOX)).toBeNull();
 			playing.win();
 			expect(document.querySelector(RESULTS_BOX)).not.toBeNull();
-			close();
+			cleanUp();
 			const buyer = await openPage({ token: true });
 			await buyer.verdict(true);
+			expect(document.querySelector(RESULTS_BOX)).toBeNull();
 			buyer.win();
 			expect(document.querySelector(RESULTS_BOX)).toBeNull();
-			close();
+			cleanUp();
 			const offline = await openPage({ token: false, online: false });
 			offline.win();
 			expect(document.querySelector(RESULTS_BOX)).toBeNull();
-			close();
+			cleanUp();
 		}
 		vi.unstubAllGlobals();
 	});
@@ -114,6 +112,22 @@ describe('results screen ad', () => {
 		window.dispatchEvent(new StorageEvent('storage', { key: 'gameState' }));
 		flushSync();
 		expect(document.querySelector(RESULTS_BOX)).toBe(box);
+	});
+
+	it('drops the box when another tab saves a win by the other side while offline', async () => {
+		const page = await openPage({ token: false });
+		const { flushSync } = await import('svelte');
+		page.win();
+		expect(document.querySelector(RESULTS_BOX)).not.toBeNull();
+		page.goOffline();
+		localStorage.setItem(
+			'gameState',
+			JSON.stringify({ x: [0, 1, 7], o: [3, 4, 5], turn: 'x', winner: 'o' })
+		);
+		window.dispatchEvent(new StorageEvent('storage', { key: 'gameState' }));
+		flushSync();
+		expect(document.querySelector('.status .o')).not.toBeNull();
+		expect(document.querySelector(RESULTS_BOX)).toBeNull();
 	});
 
 	it('shows the box to a visitor with no saved token', async () => {

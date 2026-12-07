@@ -45,7 +45,12 @@ function withWinner(position: Position): GameState {
 	return { ...position, winner: outcome.kind === 'won' ? outcome.winner : null };
 }
 
-const startState = () => withWinner({ x: [null, null, null], o: [null, null, null], turn: 'x' });
+const startState = (): GameState => ({
+	x: [null, null, null],
+	o: [null, null, null],
+	turn: 'x',
+	winner: null
+});
 
 const isPlayer = (value: unknown): value is Player => value === 'x' || value === 'o';
 const isCell = (value: unknown): value is number =>
