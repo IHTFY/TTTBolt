@@ -18,15 +18,15 @@ describe('board on the win screen', () => {
 		});
 		// Svelte is imported after the module reset so the component and `mount` share one runtime.
 		const { flushSync, mount, unmount } = await import('svelte');
-		const store = await import('../src/lib/stores/gameStore');
+		const store = await import('../src/lib/game');
 		const { default: Game } = await import('../src/lib/components/Game.svelte');
 		const app = mount(Game, { target: document.body });
 		flushSync();
 
 		const cells = document.querySelectorAll<SVGElement>('rect.cell');
-		expect(cells.length).toBe(9);
-		cells[2].dispatchEvent(new MouseEvent('click', { bubbles: true }));
-		cells[2].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		expect(cells).toHaveLength(9);
+		cells[2]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		cells[2]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 		flushSync();
 		expect(get(store.gameState)).toEqual(wonGame);
 
@@ -35,6 +35,6 @@ describe('board on the win screen', () => {
 			.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 		flushSync();
 		expect(get(store.gameState).winner).toBeNull();
-		unmount(app);
+		void unmount(app);
 	});
 });

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 let added: HTMLScriptElement[];
+let show: ReturnType<typeof vi.fn>;
 
 async function loadAds() {
 	vi.resetModules();
@@ -15,12 +16,12 @@ beforeEach(() => {
 		added.push(el as HTMLScriptElement);
 		return el;
 	});
-	window.ihtfyAds = { show: vi.fn(), adFree: vi.fn().mockResolvedValue(false) };
+	show = vi.fn();
+	window.ihtfyAds = { show, adFree: vi.fn().mockResolvedValue(false) };
 });
 
 afterEach(() => {
 	vi.restoreAllMocks();
-	// @ts-expect-error reset between tests
 	delete window.ihtfyAds;
 	localStorage.clear();
 	// An expiry in the past: happy-dom keeps a Max-Age=0 cookie until the clock ticks.
@@ -35,9 +36,9 @@ describe('showAd', () => {
 		showAd(box, 'a');
 		showAd(box, 'b');
 		expect(added).toHaveLength(1);
-		added[0].dispatchEvent(new Event('load'));
+		added[0]!.dispatchEvent(new Event('load'));
 		await new Promise((resolve) => setTimeout(resolve));
-		expect(window.ihtfyAds.show).toHaveBeenCalledWith(box, 'a');
+		expect(show).toHaveBeenCalledWith(box, 'a');
 		box.remove();
 	});
 });
@@ -54,7 +55,7 @@ describe('loadForBuyer', () => {
 		const { loadForBuyer, showAd } = await loadAds();
 		loadForBuyer();
 		expect(added).toHaveLength(1);
-		expect(added[0].src).toBe('https://ihtfy.com/ads/v1.js');
+		expect(added[0]!.src).toBe('https://ihtfy.com/ads/v1.js');
 		showAd(document.createElement('div'), 'a');
 		expect(added).toHaveLength(1);
 	});
@@ -78,7 +79,9 @@ describe('loadForBuyer', () => {
 		});
 		try {
 			const { loadForBuyer } = await loadAds();
-			expect(() => loadForBuyer()).not.toThrow();
+			expect(() => {
+				loadForBuyer();
+			}).not.toThrow();
 			expect(added).toHaveLength(0);
 		} finally {
 			// @ts-expect-error removes the own property added above
@@ -108,7 +111,7 @@ describe("the loader's verdict on a saved token", () => {
 
 	it('treats the token as a purchase until the loader has answered', async () => {
 		const { buyerNow } = await startWithToken(() => new Promise(() => {}));
-		added[0].dispatchEvent(new Event('load'));
+		added[0]!.dispatchEvent(new Event('load'));
 		await tick();
 		expect(buyerNow()).toBe(true);
 		expect(document.documentElement.classList.contains('ad-free')).toBe(true);
@@ -116,7 +119,7 @@ describe("the loader's verdict on a saved token", () => {
 
 	it('keeps the buyer layout when the loader accepts the token', async () => {
 		const { buyerNow } = await startWithToken(() => Promise.resolve(true));
-		added[0].dispatchEvent(new Event('load'));
+		added[0]!.dispatchEvent(new Event('load'));
 		await tick();
 		expect(buyerNow()).toBe(true);
 		expect(document.documentElement.classList.contains('ad-free')).toBe(true);
@@ -124,7 +127,7 @@ describe("the loader's verdict on a saved token", () => {
 
 	it('restores the ordinary layout when the loader rejects the token', async () => {
 		const { buyerNow } = await startWithToken(() => Promise.resolve(false));
-		added[0].dispatchEvent(new Event('load'));
+		added[0]!.dispatchEvent(new Event('load'));
 		await tick();
 		expect(buyerNow()).toBe(false);
 		expect(document.documentElement.classList.contains('ad-free')).toBe(false);
@@ -132,7 +135,7 @@ describe("the loader's verdict on a saved token", () => {
 
 	it('keeps the buyer layout when the loader cannot be reached', async () => {
 		const { buyerNow } = await startWithToken(() => Promise.resolve(false));
-		added[0].dispatchEvent(new Event('error'));
+		added[0]!.dispatchEvent(new Event('error'));
 		await tick();
 		expect(buyerNow()).toBe(true);
 		expect(document.documentElement.classList.contains('ad-free')).toBe(true);
@@ -140,12 +143,12 @@ describe("the loader's verdict on a saved token", () => {
 
 	it('tries the check again when the browser comes back online', async () => {
 		const { buyerNow } = await startWithToken(() => Promise.resolve(false));
-		added[0].dispatchEvent(new Event('error'));
+		added[0]!.dispatchEvent(new Event('error'));
 		await tick();
 		expect(buyerNow()).toBe(true);
 		window.dispatchEvent(new Event('online'));
 		expect(added).toHaveLength(2);
-		added[1].dispatchEvent(new Event('load'));
+		added[1]!.dispatchEvent(new Event('load'));
 		await tick();
 		expect(buyerNow()).toBe(false);
 		expect(document.documentElement.classList.contains('ad-free')).toBe(false);
@@ -153,7 +156,7 @@ describe("the loader's verdict on a saved token", () => {
 
 	it('drops the buyer layout when the token is gone by the time the check is tried again', async () => {
 		const { buyerNow } = await startWithToken(() => Promise.resolve(true));
-		added[0].dispatchEvent(new Event('error'));
+		added[0]!.dispatchEvent(new Event('error'));
 		await tick();
 		localStorage.clear();
 		window.dispatchEvent(new Event('online'));
@@ -200,7 +203,7 @@ describe('checking the token again during the visit', () => {
 		// The new token is no purchase until the loader has judged it.
 		expect(buyerNow()).toBe(false);
 		expect(document.documentElement.classList.contains('ad-free')).toBe(false);
-		added[0].dispatchEvent(new Event('load'));
+		added[0]!.dispatchEvent(new Event('load'));
 		await tick();
 		expect(buyerNow()).toBe(true);
 		expect(document.documentElement.classList.contains('ad-free')).toBe(true);
@@ -210,7 +213,7 @@ describe('checking the token again during the visit', () => {
 		const { buyerNow } = await watch(() => Promise.resolve(false));
 		localStorage.setItem('ihtfy-ad-free', 'token');
 		document.dispatchEvent(new Event('visibilitychange'));
-		added[0].dispatchEvent(new Event('load'));
+		added[0]!.dispatchEvent(new Event('load'));
 		await tick();
 		expect(buyerNow()).toBe(false);
 		expect(document.documentElement.classList.contains('ad-free')).toBe(false);
@@ -247,7 +250,7 @@ describe('checking the token again during the visit', () => {
 		localStorage.setItem('ihtfy-ad-free', 'token');
 		const adFree = vi.fn().mockResolvedValue(true);
 		const { buyerNow, recheckBuyer } = await watch(adFree);
-		added[0].dispatchEvent(new Event('load'));
+		added[0]!.dispatchEvent(new Event('load'));
 		await tick();
 		expect(buyerNow()).toBe(true);
 		// The loader goes on hiding every ad box even if the token is cleared, so the layout must not ask for one.
@@ -263,12 +266,12 @@ describe('checking the token again during the visit', () => {
 	it('asks for a loader that failed to load again, without waiting for an online event', async () => {
 		localStorage.setItem('ihtfy-ad-free', 'token');
 		const { buyerNow, recheckBuyer } = await watch(() => Promise.resolve(false));
-		added[0].dispatchEvent(new Event('error'));
+		added[0]!.dispatchEvent(new Event('error'));
 		await tick();
 		expect(buyerNow()).toBe(true);
 		recheckBuyer();
 		expect(added).toHaveLength(2);
-		added[1].dispatchEvent(new Event('load'));
+		added[1]!.dispatchEvent(new Event('load'));
 		await tick();
 		expect(buyerNow()).toBe(false);
 	});
@@ -288,7 +291,7 @@ describe('checking the token again during the visit', () => {
 		document.body.append(box);
 		showAd(box, 'win-1');
 		expect(added).toHaveLength(4);
-		added[3].dispatchEvent(new Event('load'));
+		added[3]!.dispatchEvent(new Event('load'));
 		await tick();
 		expect(buyerNow()).toBe(true);
 		expect(document.documentElement.classList.contains('ad-free')).toBe(true);
@@ -301,7 +304,7 @@ describe('checking the token again during the visit', () => {
 		document.body.append(box);
 		showAd(box, 'win-1');
 		localStorage.setItem('ihtfy-ad-free', 'token');
-		added[0].dispatchEvent(new Event('load'));
+		added[0]!.dispatchEvent(new Event('load'));
 		await tick();
 		expect(buyerNow()).toBe(true);
 		box.remove();
@@ -310,7 +313,7 @@ describe('checking the token again during the visit', () => {
 	it('stops waiting for the browser to come back online once told to stop watching', async () => {
 		localStorage.setItem('ihtfy-ad-free', 'token');
 		await watch(() => Promise.resolve(false));
-		added[0].dispatchEvent(new Event('error'));
+		added[0]!.dispatchEvent(new Event('error'));
 		await tick();
 		stopWatching!();
 		window.dispatchEvent(new Event('online'));
@@ -323,14 +326,14 @@ describe('checking the token again during the visit', () => {
 		const { buyerNow, recheckBuyer } = await watch(
 			() => new Promise<boolean>((resolve) => answers.push(resolve))
 		);
-		added[0].dispatchEvent(new Event('load'));
+		added[0]!.dispatchEvent(new Event('load'));
 		await tick();
 		recheckBuyer();
 		await tick();
 		expect(answers).toHaveLength(2);
-		answers[1](true);
+		answers[1]!(true);
 		await tick();
-		answers[0](false);
+		answers[0]!(false);
 		await tick();
 		expect(buyerNow()).toBe(true);
 		expect(document.documentElement.classList.contains('ad-free')).toBe(true);
@@ -361,7 +364,7 @@ describe('checking the token again during the visit', () => {
 		expect(buyerNow()).toBe(true);
 		window.dispatchEvent(new Event('online'));
 		expect(added).toHaveLength(5);
-		added[4].dispatchEvent(new Event('load'));
+		added[4]!.dispatchEvent(new Event('load'));
 		await tick();
 		expect(buyerNow()).toBe(false);
 	});
@@ -392,9 +395,9 @@ describe('showPlayAd', () => {
 		window.dispatchEvent(new Event('pointerdown'));
 		await tick();
 		expect(added).toHaveLength(1);
-		added[0].dispatchEvent(new Event('load'));
+		added[0]!.dispatchEvent(new Event('load'));
 		await tick();
-		expect(window.ihtfyAds.show).toHaveBeenCalledWith(box, 'play/1');
+		expect(show).toHaveBeenCalledWith(box, 'play/1');
 		box.remove();
 	});
 

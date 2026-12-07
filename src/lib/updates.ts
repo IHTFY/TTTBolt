@@ -1,5 +1,9 @@
 import type { Readable } from 'svelte/store';
 
+// `installing`: no version controls the page yet, so the next takeover is the first install, not an
+// update. `updated`: a new version took over and the reload is waiting.
+type Phase = 'installing' | 'current' | 'updated';
+
 /**
  * Reloads the page once a new version of the app has taken over, but only while `idle` is true, so a
  * game in progress isn't dropped: an update that arrives mid-game waits until the board is empty
@@ -9,31 +13,30 @@ import type { Readable } from 'svelte/store';
 export function reloadOnUpdate(
 	sw: Pick<ServiceWorkerContainer, 'addEventListener' | 'removeEventListener' | 'controller'>,
 	idle: Readable<boolean>,
-	reload: () => void = () => location.reload()
+	reload: () => void = () => {
+		location.reload();
+	}
 ) {
-	// The very first install also claims the page; only an update replaces an existing controller.
-	let hadController = !!sw.controller;
-	let updated = false;
+	let phase: Phase = sw.controller ? 'current' : 'installing';
 	let isIdle = false;
 
 	const root = document.documentElement;
-	const launch = new MutationObserver(() => reloadIfReady());
+	const launch = new MutationObserver(() => {
+		reloadIfReady();
+	});
 	const reloadIfReady = () => {
-		if (!updated || !isIdle) return;
+		if (phase !== 'updated' || !isIdle) return;
 		if (root.classList.contains('launching')) {
 			launch.observe(root, { attributeFilter: ['class'] });
 			return;
 		}
 		launch.disconnect();
-		updated = false;
+		phase = 'current';
 		reload();
 	};
 	const onChange = () => {
-		if (hadController) {
-			updated = true;
-			reloadIfReady();
-		}
-		hadController = true;
+		phase = phase === 'installing' ? 'current' : 'updated';
+		reloadIfReady();
 	};
 
 	const stopIdle = idle.subscribe((value) => {

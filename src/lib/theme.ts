@@ -1,66 +1,62 @@
 import { derived, get, writable } from 'svelte/store';
+import { readStorage, writeStorage } from '$lib/storage';
 
 // The light switch's state: lights on (light) or off (dark). The choice is saved under the key the
-// earlier theme library used, so a saved choice carries over. Storage can be blocked, so every
-// storage call is guarded and the choice then lasts for the visit.
+// earlier theme library used, so a saved choice carries over. Blocked storage makes it last for the
+// visit.
 const KEY = 'mode-watcher-mode';
 type Mode = 'light' | 'dark';
-type Choice = Mode | 'system';
 
-const COLORS = { light: '#2e9fe0', dark: '#07090d' };
+const COLORS: Record<Mode, string> = { light: '#2e9fe0', dark: '#07090d' };
 const inBrowser = typeof window !== 'undefined';
 const lightQuery =
 	inBrowser && typeof window.matchMedia === 'function'
 		? window.matchMedia('(prefers-color-scheme: light)')
 		: undefined;
 
-function savedChoice(): Choice {
-	try {
-		const saved = localStorage.getItem(KEY);
-		if (saved === 'light' || saved === 'dark') return saved;
-	} catch {
-		// Blocked storage: follow the system setting.
-	}
-	return 'system';
+function savedMode(): Mode | null {
+	const saved = readStorage(KEY);
+	return saved === 'light' || saved === 'dark' ? saved : null;
 }
 
-const choice = writable<Choice>(inBrowser ? savedChoice() : 'system');
 // The prerendered page has the lights on; the visitor's own setting applies once the page loads.
-const system = writable<Mode>(inBrowser && !lightQuery?.matches ? 'dark' : 'light');
+const systemMode = (): Mode => (!inBrowser || lightQuery?.matches ? 'light' : 'dark');
+
+const saved = writable(savedMode());
+const system = writable(systemMode());
 
 /** The mode in effect: the saved choice, or the system setting when there is none. */
-export const mode = derived(
-	[choice, system],
-	([$choice, $system]): Mode => ($choice === 'system' ? $system : $choice)
-);
+export const mode = derived([saved, system], ([$saved, $system]) => $saved ?? $system);
 
 export function toggleMode() {
 	const next: Mode = get(mode) === 'dark' ? 'light' : 'dark';
-	choice.set(next);
+	saved.set(next);
+	writeStorage(KEY, next);
+}
+
+// Session storage changes, and other storage areas, are not ours. Reading `localStorage` itself
+// throws where storage is blocked.
+function isOurs(event: StorageEvent) {
 	try {
-		localStorage.setItem(KEY, next);
+		return event.storageArea === localStorage && (event.key === KEY || event.key === null);
 	} catch {
-		// Blocked or full storage: the choice lasts until the page closes.
+		return false;
 	}
 }
 
 /** Puts the mode on the page and follows the system setting and other tabs; returns a stop function. */
 export function watchMode(): () => void {
-	const onSystem = (event: MediaQueryListEvent) => system.set(event.matches ? 'light' : 'dark');
+	const onSystem = () => {
+		system.set(systemMode());
+	};
 	const onStorage = (event: StorageEvent) => {
-		try {
-			// Session storage changes, and other storage areas, are not ours.
-			if (event.storageArea !== localStorage) return;
-		} catch {
-			return;
-		}
-		if (event.key === KEY || event.key === null) choice.set(savedChoice());
+		if (isOurs(event)) saved.set(savedMode());
 	};
 	lightQuery?.addEventListener('change', onSystem);
-	window.addEventListener('storage', onStorage);
+	addEventListener('storage', onStorage);
 	// Catch up on anything that changed before the listeners were attached.
-	choice.set(savedChoice());
-	system.set(lightQuery?.matches ? 'light' : 'dark');
+	saved.set(savedMode());
+	onSystem();
 	const stopApplying = mode.subscribe(($mode) => {
 		const root = document.documentElement;
 		root.classList.toggle('dark', $mode === 'dark');
@@ -69,7 +65,7 @@ export function watchMode(): () => void {
 	});
 	return () => {
 		lightQuery?.removeEventListener('change', onSystem);
-		window.removeEventListener('storage', onStorage);
+		removeEventListener('storage', onStorage);
 		stopApplying();
 	};
 }

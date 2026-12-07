@@ -12,7 +12,6 @@ afterEach(() => {
 	unmountPage = undefined;
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
-	// @ts-expect-error reset between tests
 	delete window.ihtfyAds;
 	localStorage.clear();
 	document.documentElement.classList.remove('ad-free');
@@ -35,23 +34,22 @@ async function openPage({ token, online = true }: { token: boolean; online?: boo
 	if (token) localStorage.setItem('ihtfy-ad-free', 'saved');
 	// Every check waiting on the loader, answered together by `verdict`.
 	const waiting: ((free: boolean) => void)[] = [];
+	const show = vi.fn();
 	window.ihtfyAds = {
-		show: vi.fn(),
+		show,
 		adFree: () => new Promise<boolean>((resolve) => waiting.push(resolve))
 	};
 	// Svelte is imported after the module reset so the page and `mount` share one runtime.
 	const { flushSync, mount, unmount } = await import('svelte');
-	const ads = await import('../src/lib/ads');
-	const store = await import('../src/lib/stores/gameStore');
+	const store = await import('../src/lib/game');
 	const { default: Page } = await import('../src/routes/+page.svelte');
 	const app = mount(Page, { target: document.body });
 	flushSync();
-	const stopWatching = ads.watchBuyer();
 	unmountPage = () => {
-		stopWatching();
-		unmount(app);
+		void unmount(app);
 	};
 	return {
+		show,
 		goOnline: () => onLine.mockReturnValue(true),
 		goOffline: () => onLine.mockReturnValue(false),
 		// X takes the top row.
@@ -71,6 +69,40 @@ async function openPage({ token, online = true }: { token: boolean; online?: boo
 }
 
 describe('results screen ad', () => {
+	it('never shows a results box during play, to a buyer, or offline, at any size', async () => {
+		const sizes = [
+			[360, 640],
+			[390, 750],
+			[412, 800],
+			[1280, 800],
+			[2560, 1440]
+		] as const;
+		const close = () => {
+			unmountPage?.();
+			unmountPage = undefined;
+			localStorage.clear();
+		};
+		for (const [width, height] of sizes) {
+			vi.stubGlobal('innerWidth', width);
+			vi.stubGlobal('innerHeight', height);
+			const playing = await openPage({ token: false });
+			expect(document.querySelector(RESULTS_BOX)).toBeNull();
+			playing.win();
+			expect(document.querySelector(RESULTS_BOX)).not.toBeNull();
+			close();
+			const buyer = await openPage({ token: true });
+			await buyer.verdict(true);
+			buyer.win();
+			expect(document.querySelector(RESULTS_BOX)).toBeNull();
+			close();
+			const offline = await openPage({ token: false, online: false });
+			offline.win();
+			expect(document.querySelector(RESULTS_BOX)).toBeNull();
+			close();
+		}
+		vi.unstubAllGlobals();
+	});
+
 	it('shows the box to a visitor with no saved token', async () => {
 		const page = await openPage({ token: false });
 		page.win();
@@ -171,7 +203,7 @@ describe('results screen ad', () => {
 		const page = await openPage({ token: true });
 		expect(added).toHaveLength(1);
 		// The first request fails while the browser stays online, so no online event will retry it.
-		added[0].dispatchEvent(new Event('error'));
+		added[0]!.dispatchEvent(new Event('error'));
 		await tick();
 		page.win();
 		expect(added).toHaveLength(2);
@@ -190,7 +222,7 @@ describe('results screen ad', () => {
 		const first = document.querySelector<HTMLElement>(RESULTS_BOX)!;
 		expect(first.dataset.adSize).toBe('300x250');
 		expect(first.style.height).toBe('250px');
-		added[0].dispatchEvent(new Event('load'));
+		added[0]!.dispatchEvent(new Event('load'));
 		await tick();
 		document.querySelector<HTMLButtonElement>('.again')!.click();
 		await tick();
@@ -200,7 +232,7 @@ describe('results screen ad', () => {
 		page.win();
 		await tick();
 		const second = document.querySelector<HTMLElement>(RESULTS_BOX)!;
-		expect(vi.mocked(window.ihtfyAds.show).mock.calls).toEqual([
+		expect(page.show.mock.calls).toEqual([
 			[first, 'win-1'],
 			[second, 'win-2']
 		]);
@@ -279,7 +311,9 @@ describe('results screen ad', () => {
 					this.callback = callback;
 				}
 				observe(target: Element) {
-					notify.push(() => this.callback([{ target }]));
+					notify.push(() => {
+						this.callback([{ target }]);
+					});
 				}
 				unobserve() {}
 				disconnect() {}
@@ -292,7 +326,7 @@ describe('results screen ad', () => {
 		});
 		const resize = async (width: number) => {
 			slotWidth = width;
-			notify.forEach((fire) => fire());
+			for (const fire of notify) fire();
 			await tick();
 		};
 		const page = await openPage({ token: false });

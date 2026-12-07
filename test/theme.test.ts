@@ -26,7 +26,7 @@ describe('light switch with blocked storage', () => {
 		vi.resetModules();
 		const { flushSync, mount, unmount } = await import('svelte');
 		const { get } = await import('svelte/store');
-		const store = await import('../src/lib/stores/gameStore');
+		const store = await import('../src/lib/game');
 		const { default: Page } = await import('../src/routes/+page.svelte');
 		const app = mount(Page, { target: document.body });
 		store.handleClick(4);
@@ -34,7 +34,7 @@ describe('light switch with blocked storage', () => {
 		expect(document.querySelector('.device-wrap')).not.toBeNull();
 		expect(document.querySelector('button.switch')).not.toBeNull();
 		expect(get(store.board)[4]).toBe('x');
-		unmount(app);
+		void unmount(app);
 	});
 
 	it('still flips the lights for the visit', async () => {
