@@ -103,6 +103,19 @@ describe('results screen ad', () => {
 		vi.unstubAllGlobals();
 	});
 
+	it('keeps the box when another tab saves the same win, even after going offline', async () => {
+		const page = await openPage({ token: false });
+		// After openPage, which resets the modules, so this is the page's own runtime.
+		const { flushSync } = await import('svelte');
+		page.win();
+		const box = document.querySelector(RESULTS_BOX);
+		expect(box).not.toBeNull();
+		page.goOffline();
+		window.dispatchEvent(new StorageEvent('storage', { key: 'gameState' }));
+		flushSync();
+		expect(document.querySelector(RESULTS_BOX)).toBe(box);
+	});
+
 	it('shows the box to a visitor with no saved token', async () => {
 		const page = await openPage({ token: false });
 		page.win();

@@ -17,14 +17,13 @@ export const AD_SLOT = '6470163205';
 // The games-play unit: 300×600 in AdSense; the 160×600 box uses it too.
 export const PLAY_AD_SLOT = '7239875855';
 
-type Loader = NonNullable<Window['ihtfyAds']>;
-let loader: Promise<Loader> | null = null;
+let loader: Promise<void> | null = null;
 
-// A loader script that ran without setting up `ihtfyAds` counts as one that failed.
+// A loader script that ran without setting up `ihtfyAds` counts as one that failed, each time it's asked.
 const loaded = () => window.ihtfyAds ?? Promise.reject(new Error('The ad loader set up nothing'));
 
-const load = () =>
-	(loader ??= new Promise<void>((resolve, reject) => {
+function load() {
+	loader ??= new Promise<void>((resolve, reject) => {
 		const script = document.createElement('script');
 		script.async = true;
 		script.src = LOADER;
@@ -37,7 +36,9 @@ const load = () =>
 			reject(new Error('The ad loader did not load'));
 		});
 		document.head.appendChild(script);
-	}).then(loaded));
+	});
+	return loader.then(loaded);
+}
 
 /** Whether this browser holds an ad-free token, unchecked; the loader checks it. */
 export function mayBeAdFree() {
