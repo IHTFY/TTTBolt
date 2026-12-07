@@ -11,8 +11,6 @@
 	// overlap or compete; the box stays mounted, so it isn't asked for a new ad when the rail returns.
 	let { game, hidden = false }: { game: number; hidden?: boolean } = $props();
 
-	// A saved token counts as a purchase until the loader has checked it, so a buyer never sees a box
-	// appear; a token the loader rejects brings the box back.
 	// The slot's width from the styles below: 160 or 300, or 0 where the ad doesn't fit.
 	let measured = $state(0);
 	// Kept while the rail is folded away, so a window resize can't make a new box, and ask for an
@@ -23,7 +21,8 @@
 	});
 
 	function ad(box: HTMLElement) {
-		showPlayAd(box, `play/${++made}`);
+		made += 1;
+		showPlayAd(box, `play/${String(made)}`);
 	}
 </script>
 
@@ -31,8 +30,9 @@
 <aside class:hidden>
 	<p>Advertisements</p>
 	<div class="slot" bind:clientWidth={measured}>
+		<!-- A saved token counts as a purchase until the loader has checked it, so a buyer never sees a box appear; a token the loader rejects brings the box back. -->
 		{#if width && !$buyer}
-			{#key `${width}/${game}`}
+			{#key `${String(width)}/${String(game)}`}
 				<div
 					class="box"
 					style:width="{width}px"

@@ -4,17 +4,13 @@
 	// `inline` puts the switch in the page's flow instead of the bottom-right corner.
 	let { inline = false }: { inline?: boolean } = $props();
 	let lightsOn = $derived($mode !== 'dark');
-
-	function flip() {
-		toggleMode();
-	}
 </script>
 
 <button
 	class="switch"
 	class:off={!lightsOn}
 	class:inline
-	onclick={flip}
+	onclick={toggleMode}
 	aria-label={lightsOn ? 'Turn the lights off' : 'Turn the lights on'}
 	aria-pressed={!lightsOn}
 >

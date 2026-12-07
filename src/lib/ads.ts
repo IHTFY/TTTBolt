@@ -7,6 +7,7 @@
 // startup instead (loadForBuyer), so it can hide the ads before they show, and
 // its verdict on the saved purchase decides the layout once it arrives.
 import { writable } from 'svelte/store';
+import { readStorage } from '$lib/storage';
 
 const LOADER = import.meta.env.VITE_ADS_LOADER || 'https://ihtfy.com/ads/v1.js';
 
@@ -16,37 +17,40 @@ export const AD_SLOT = '6470163205';
 // The games-play unit: 300×600 in AdSense; the 160×600 box uses it too.
 export const PLAY_AD_SLOT = '7239875855';
 
-let loader: Promise<void> | null = null;
+let loader: Promise<unknown> | null = null;
 
-const load = () =>
-	(loader ??= new Promise<void>((resolve, reject) => {
+// A loader script that ran without setting up `ihtfyAds` counts as one that failed, each time it's asked.
+const loaderApi = () =>
+	window.ihtfyAds ?? Promise.reject(new Error('The ad loader set up nothing'));
+
+function load() {
+	loader ??= new Promise((resolve, reject) => {
 		const script = document.createElement('script');
 		script.async = true;
 		script.src = LOADER;
-		script.addEventListener('load', () => resolve());
+		script.addEventListener('load', resolve);
 		script.addEventListener('error', () => {
 			script.remove();
 			loader = null;
 			reject(new Error('The ad loader did not load'));
 		});
 		document.head.appendChild(script);
-	}));
+	});
+	return loader.then(loaderApi);
+}
 
 /** Whether this browser holds an ad-free token, unchecked; the loader checks it. */
 export function mayBeAdFree() {
-	let stored: string | null = null;
+	return Boolean(readStorage('ihtfy-ad-free')) || /(?:^|;\s*)ihtfy-ad-free=/.test(readCookie());
+}
+
+function readCookie() {
 	try {
-		stored = localStorage.getItem('ihtfy-ad-free');
+		return document.cookie;
 	} catch {
-		// Storage off: the cookie may still hold the token.
+		// Cookies off (a sandboxed frame): the page must still start.
+		return '';
 	}
-	let cookie = '';
-	try {
-		cookie = document.cookie;
-	} catch {
-		// Cookies off too (a sandboxed frame): the page must still start.
-	}
-	return Boolean(stored) || /(?:^|;\s*)ihtfy-ad-free=/.test(cookie);
 }
 
 /**
@@ -80,17 +84,20 @@ function check(recheck: boolean) {
 		recheckRequests++;
 	}
 	load()
-		.then(() => window.ihtfyAds.adFree())
-		.then((free) => {
+		.then((ads) => ads.adFree())
+		.then((verdict) => {
 			// A slower check of an older token must not undo a purchase accepted since it began.
 			if (accepted) return;
 			// The class app.html set from the hint comes off when the loader rejects the token, and goes
 			// on for a purchase made during the visit, so the ad beside the board leaves with its label.
+			const free = verdict === true;
 			accepted = free;
 			document.documentElement.classList.toggle('ad-free', free);
 			buyer.set(free);
 		})
-		.catch(() => addEventListener('online', loadForBuyer, { once: true }));
+		.catch(() => {
+			addEventListener('online', loadForBuyer, { once: true });
+		});
 }
 
 /**
@@ -99,7 +106,9 @@ function check(recheck: boolean) {
  * the browser is back online, the page comes back into view, or the next win, when the check is
  * tried again.
  */
-export const loadForBuyer = () => check(false);
+export function loadForBuyer() {
+	check(false);
+}
 
 /**
  * Checks the token again, for a win or a return to the page: ad-free can be bought in another tab
@@ -107,7 +116,9 @@ export const loadForBuyer = () => check(false);
  * changes the layout here; a token it hasn't judged yet doesn't count as a purchase, so a token it
  * goes on to reject never takes the ads away and brings them back.
  */
-export const recheckBuyer = () => check(true);
+export function recheckBuyer() {
+	check(true);
+}
 
 /**
  * Checks a saved token at startup and each time the page comes back into view. Returns a function
@@ -129,8 +140,8 @@ export function watchBuyer() {
 export function showAd(box: HTMLElement, key: string) {
 	if (!navigator.onLine) return;
 	load().then(
-		() => {
-			if (box.isConnected) window.ihtfyAds.show(box, key);
+		(ads) => {
+			if (box.isConnected) ads.show(box, key);
 			// The loader that fills the box also hides it for a buyer, so its verdict on the token saved
 			// by now is taken with every ad, even after the checks for a win or a return have stopped
 			// asking for the loader.
@@ -143,12 +154,12 @@ export function showAd(box: HTMLElement, key: string) {
 // The player's first tap or key press, which the ad beside the board waits for
 // instead of the page load. Made on first use, so prerendering never touches
 // the window.
-let firstInput: Promise<void> | null = null;
+let firstInput: Promise<unknown> | null = null;
 
 const afterFirstInput = () =>
-	(firstInput ??= new Promise<void>((resolve) => {
+	(firstInput ??= new Promise((resolve) => {
 		for (const type of ['pointerdown', 'keydown']) {
-			addEventListener(type, () => resolve(), { once: true, capture: true });
+			addEventListener(type, resolve, { once: true, capture: true });
 		}
 	}));
 
@@ -157,7 +168,7 @@ let playAdAt = -Infinity;
 
 /** Fills `box` with the ad shown during play once the player has tapped or pressed a key, if the box is still on the page. */
 export function showPlayAd(box: HTMLElement, key: string) {
-	afterFirstInput().then(() => {
+	void afterFirstInput().then(() => {
 		if (!box.isConnected) return;
 		playAdAt = Date.now();
 		showAd(box, key);

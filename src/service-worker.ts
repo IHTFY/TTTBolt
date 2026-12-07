@@ -52,7 +52,7 @@ sw.addEventListener('fetch', (event) => {
 			if (cached) return cached;
 
 			const response = await fetch(request);
-			if (response.ok) cache.put(request, response.clone());
+			if (response.ok) void cache.put(request, response.clone());
 			return response;
 		})()
 	);

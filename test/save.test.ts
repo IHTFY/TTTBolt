@@ -7,7 +7,7 @@ type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
 async function loadStore(storage: Storage) {
 	vi.resetModules();
 	vi.stubGlobal('localStorage', storage);
-	return import('../src/lib/stores/gameStore');
+	return import('../src/lib/game');
 }
 
 function blocked(): never {
@@ -71,11 +71,11 @@ describe('game store with saved games', () => {
 	}
 
 	it('saves each move', async () => {
-		const setItem = vi.fn();
+		const setItem = vi.fn<(key: string, value: string) => void>();
 		const m = await loadStore({ getItem: () => null, setItem });
 		m.handleClick(0);
-		const last = JSON.parse(setItem.mock.calls.at(-1)![1]);
-		expect(last.x).toEqual([null, null, 0]);
+		const last: unknown = JSON.parse(setItem.mock.calls.at(-1)![1]);
+		expect(last).toHaveProperty('x', [null, null, 0]);
 	});
 });
 
@@ -84,7 +84,9 @@ function memoryStorage(entries: Record<string, string>) {
 	return {
 		data,
 		getItem: (k: string) => data.get(k) ?? null,
-		setItem: (k: string, v: string) => void data.set(k, v)
+		setItem: (k: string, v: string) => {
+			data.set(k, v);
+		}
 	};
 }
 
@@ -149,13 +151,16 @@ describe('game store with impossible saved positions', () => {
 
 	it('reloads every position reached in play exactly', async () => {
 		let seed = 20261116;
-		const random = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32;
+		const random = () => {
+			seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+			return seed / 2 ** 32;
+		};
 		const storage = memoryStorage({});
 		const m = await loadStore(storage);
 		const positions = new Set<string>();
 		for (let game = 0; game < 20; game++) {
 			m.handleReset();
-			for (let move = 0; move < 20 && !get(m.gameWon); move++) {
+			for (let move = 0; move < 20 && get(m.outcome).kind === 'playing'; move++) {
 				m.handleClick(Math.floor(random() * 9));
 				positions.add(storage.data.get('gameState')!);
 			}

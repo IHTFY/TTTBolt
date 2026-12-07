@@ -7,9 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // runs them the same way: the overlay markup into the body, then the inline script.
 const html = readFileSync(resolve(__dirname, '../src/app.html'), 'utf8');
 const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-	.map((match) => match[1])
+	.map((match) => match[1] ?? '')
 	.find((code) => code.includes('launchExit'))!;
-const overlay = html.match(/<div id="launch"[\s\S]*?<\/svg>\s*<\/div>/)![0];
+const overlay = /<div id="launch"[\s\S]*?<\/svg>\s*<\/div>/.exec(html)![0];
 
 type Launch = { app?: boolean; navigation?: string; reducedMotion?: boolean };
 
@@ -24,13 +24,20 @@ function launch({ app = true, navigation = 'navigate', reducedMotion = false }: 
 		{ type: navigation } as unknown as PerformanceEntry
 	]);
 	document.body.innerHTML = `${overlay}<div style="display: contents"><main></main></div>`;
+	// Runs the page's own inline script, as the browser does before the app loads.
+	// eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call, sonarjs/code-eval
 	new Function(script)();
 }
 
 function animation() {
 	let finish = () => {};
 	const finished = new Promise<void>((resolve) => (finish = resolve));
-	return { finished, finish: vi.fn(() => finish()) };
+	return {
+		finished,
+		finish: vi.fn(() => {
+			finish();
+		})
+	};
 }
 
 const root = document.documentElement;
@@ -73,8 +80,10 @@ describe('launch screen', () => {
 		const moves = [animation(), animation()];
 		window.launchExit!(() => moves as unknown as Animation[]);
 		expect((game() as HTMLElement).inert).toBe(true);
-		moves.forEach((move) => move.finish());
-		await vi.waitFor(() => expect(copy()).toBeNull());
+		for (const move of moves) move.finish();
+		await vi.waitFor(() => {
+			expect(copy()).toBeNull();
+		});
 		expect(root.classList.contains('launching')).toBe(false);
 		expect((game() as HTMLElement).inert).toBe(false);
 	});
@@ -164,7 +173,7 @@ describe('launch screen', () => {
 
 	it("keeps taps and keys from the page's own listeners until the copy is gone", async () => {
 		launch();
-		const heard = vi.fn();
+		const heard = vi.fn<(event: Event) => void>();
 		for (const type of ['pointerdown', 'keydown', 'resize']) addEventListener(type, heard, true);
 		window.launchExit!(() => [animation()] as unknown as Animation[]);
 		copy()!.dispatchEvent(new KeyboardEvent('keydown'));
@@ -184,7 +193,9 @@ describe('launch screen', () => {
 		window.launchExit!(() => [animation()] as unknown as Animation[]);
 		copy()!.dispatchEvent(new PointerEvent('pointerdown', { button: 2 }));
 		copy()!.dispatchEvent(new PointerEvent('pointerup', { button: 2 }));
-		return vi.advanceTimersByTimeAsync(400).then(() => expect(copy()).toBeNull());
+		return vi.advanceTimersByTimeAsync(400).then(() => {
+			expect(copy()).toBeNull();
+		});
 	});
 
 	it('keeps the page behind out of reach until the exit starts', () => {

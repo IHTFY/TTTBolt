@@ -1,15 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import {
-		board,
-		dying,
-		gameWon,
-		handleClick,
-		handleReset,
-		gameState,
-		winningLine
-	} from '$lib/stores/gameStore';
-	import LED from './LED.svelte';
+	import { board, handleClick, handleReset, gameState, outcome } from '$lib/game';
 
 	// cell centres on the 400 x 460 device canvas
 	const cells = Array.from({ length: 9 }, (_, i) => ({
@@ -24,54 +15,76 @@
 		'C260 360 240 351 200 351 C160 351 140 360 83 360 A48 48 0 0 1 35 312 ' +
 		'C35 255 44 235 44 195 C44 155 35 135 35 78 A48 48 0 0 1 83 30 Z';
 
+	// A mark's color lit, and dimmed as it is about to vanish.
+	const COLORS = {
+		x: { lit: '#ff5a2c', dim: '#6d2616' },
+		o: { lit: '#2ea8ff', dim: '#17405f' }
+	};
+	const DIMMED = new Map(Object.values(COLORS).map(({ lit, dim }) => [lit, dim]));
+
+	type Status = 'alive' | 'dying' | 'win' | 'lose';
+	function status(i: number): Status {
+		const now = $outcome;
+		switch (now.kind) {
+			case 'won':
+				return now.line.includes(i) ? 'win' : 'lose';
+			case 'playing':
+				return i === now.dying ? 'dying' : 'alive';
+		}
+	}
+
+	// Enter or Space works a control, once per press: a held key doesn't repeat it.
+	const onActivate = (action: () => void) => (event: KeyboardEvent) => {
+		if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) action();
+	};
+
 	// A fresh launch of the installed app opens on a copy of the launch screen (src/app.html). Its
 	// icon's board lands on this board's glass while the yellow tile melts into the case, and the
-	// icon's four marks go out oldest first, dimming as a mark about to vanish does in play.
+	// icon's four marks go out oldest first, dimming as a mark about to vanish does in play. An icon
+	// that isn't there gets no animations, so the launch screen just fades.
 	let device: SVGSVGElement;
-	onMount(() => {
-		window.launchExit?.((overlay) => {
-			const icon = overlay.querySelector<SVGSVGElement>('#launch-icon')!;
-			const from = icon.getBoundingClientRect();
-			const to = device.getBoundingClientRect();
-			// The icon's board is 290 of its 512 units; the glass is 330 of the device's 400, centered on (200, 195).
-			const unit = to.width / 400;
-			const scale = (330 * unit) / ((from.width * 290) / 512);
-			const dx = to.left + 200 * unit - (from.left + from.width / 2);
-			const dy = to.top + 195 * unit - (from.top + from.height / 2);
-			const dim = { '#ff5a2c': '#6d2616', '#2ea8ff': '#17405f' };
-			const marks = [...icon.querySelectorAll<SVGPathElement>('.mark')].map((mark, i) => {
-				const lit = mark.getAttribute('stroke') as keyof typeof dim;
-				return mark.animate(
-					[
-						{ stroke: lit, opacity: 1 },
-						{ stroke: dim[lit], opacity: 1, offset: 0.4 },
-						{ stroke: dim[lit], opacity: 0 }
-					],
-					{ delay: 300 + i * 130, duration: 300, fill: 'forwards' }
-				);
-			});
-			return [
-				overlay.animate(
-					{ backgroundColor: ['#2e9fe0', 'rgb(46 159 224 / 0)'] },
-					{ duration: 600, easing: 'ease-in', fill: 'forwards' }
-				),
-				icon.animate(
-					{ transform: ['none', `translate(${dx}px, ${dy}px) scale(${scale})`] },
-					{ duration: 750, easing: 'cubic-bezier(0.5, 0, 0.2, 1)', fill: 'forwards' }
-				),
-				icon
-					.querySelector('.tile')!
-					.animate({ opacity: [1, 0] }, { duration: 500, easing: 'ease-in', fill: 'forwards' }),
-				...marks,
-				icon.animate({ opacity: [1, 0] }, { delay: 850, duration: 200, fill: 'forwards' })
-			];
+	function launchExit(overlay: HTMLElement): Animation[] {
+		const icon = overlay.querySelector<SVGSVGElement>('#launch-icon');
+		const tile = icon?.querySelector('.tile');
+		if (!icon || !tile) return [];
+		const from = icon.getBoundingClientRect();
+		const to = device.getBoundingClientRect();
+		// The icon's board is 290 of its 512 units; the glass is 330 of the device's 400, centered on (200, 195).
+		const unit = to.width / 400;
+		const scale = (330 * unit) / ((from.width * 290) / 512);
+		const dx = to.left + 200 * unit - (from.left + from.width / 2);
+		const dy = to.top + 195 * unit - (from.top + from.height / 2);
+		const marks = [...icon.querySelectorAll('.mark')].map((mark, i) => {
+			const lit = mark.getAttribute('stroke') ?? '';
+			const dim = DIMMED.get(lit) ?? lit;
+			return mark.animate(
+				[
+					{ stroke: lit, opacity: 1 },
+					{ stroke: dim, opacity: 1, offset: 0.4 },
+					{ stroke: dim, opacity: 0 }
+				],
+				{ delay: 300 + i * 130, duration: 300, fill: 'forwards' }
+			);
 		});
-	});
-
-	function state(i: number): 'alive' | 'dying' | 'win' | 'lose' {
-		if ($winningLine) return $winningLine.includes(i) ? 'win' : 'lose';
-		return i === $dying ? 'dying' : 'alive';
+		return [
+			overlay.animate(
+				{ backgroundColor: ['#2e9fe0', 'rgb(46 159 224 / 0)'] },
+				{ duration: 600, easing: 'ease-in', fill: 'forwards' }
+			),
+			icon.animate(
+				{
+					transform: ['none', `translate(${String(dx)}px, ${String(dy)}px) scale(${String(scale)})`]
+				},
+				{ duration: 750, easing: 'cubic-bezier(0.5, 0, 0.2, 1)', fill: 'forwards' }
+			),
+			tile.animate({ opacity: [1, 0] }, { duration: 500, easing: 'ease-in', fill: 'forwards' }),
+			...marks,
+			icon.animate({ opacity: [1, 0] }, { delay: 850, duration: 200, fill: 'forwards' })
+		];
 	}
+	onMount(() => {
+		window.launchExit?.(launchExit);
+	});
 </script>
 
 <svg
@@ -179,7 +192,7 @@
 		aria-label="New game"
 		transform="translate(334 398)"
 		onclick={handleReset}
-		onkeydown={(e) => !e.repeat && (e.key === 'Enter' || e.key === ' ') && handleReset()}
+		onkeydown={onActivate(handleReset)}
 	>
 		<rect x="-30" y="-24" width="60" height="48" fill="transparent" />
 		<circle r="15" fill="#e3b400" />
@@ -204,10 +217,33 @@
 	</g>
 
 	<!-- marks -->
-	{#each $board as player, i (i)}
+	{#each cells as c, i (i)}
+		{@const player = $board[i]}
 		{#if player}
-			<g transform="translate({cells[i].x} {cells[i].y})">
-				<LED {player} status={state(i)} />
+			{@const s = status(i)}
+			<g transform="translate({c.x} {c.y})">
+				{#if s !== 'dying'}
+					<circle class="spill {s}" r="58" fill="url(#spill-{player})" />
+				{/if}
+				<g
+					class="led {s}"
+					stroke={s === 'dying' ? COLORS[player].dim : COLORS[player].lit}
+					fill="none"
+					stroke-width="9"
+				>
+					{#if player === 'x'}
+						<g stroke-linecap="butt">
+							<path d="M-30 -30 L30 30" />
+							<path d="M30 -30 L-30 30" />
+						</g>
+					{:else}
+						<!-- ring split into four arcs, gaps on the diagonals -->
+						<path d="M25.56 -19.26 A32 32 0 0 1 25.56 19.26" />
+						<path d="M19.26 25.56 A32 32 0 0 1 -19.26 25.56" />
+						<path d="M-25.56 19.26 A32 32 0 0 1 -25.56 -19.26" />
+						<path d="M-19.26 -25.56 A32 32 0 0 1 19.26 -25.56" />
+					{/if}
+				</g>
 			</g>
 		{/if}
 	{/each}
@@ -219,7 +255,7 @@
 		cy="398"
 		r="6"
 		fill={$gameState.turn === 'x' ? '#ff5a2c' : '#2aa3ff'}
-		opacity={$gameWon ? 0.25 : 1}
+		opacity={$outcome.kind === 'won' ? 0.25 : 1}
 	/>
 
 	<!-- touch targets -->
@@ -234,8 +270,12 @@
 			role="button"
 			tabindex="0"
 			aria-label="Cell {i + 1}: {$board[i] ?? 'empty'}"
-			onclick={() => handleClick(i)}
-			onkeydown={(e) => !e.repeat && (e.key === 'Enter' || e.key === ' ') && handleClick(i)}
+			onclick={() => {
+				handleClick(i);
+			}}
+			onkeydown={onActivate(() => {
+				handleClick(i);
+			})}
 		/>
 	{/each}
 </svg>
@@ -300,5 +340,53 @@
 	}
 	.btn:active {
 		transform: translate(334px, 399px) scale(0.92);
+	}
+	.led {
+		pointer-events: none;
+		animation: pop 140ms ease-out;
+		transform-box: fill-box;
+		transform-origin: center;
+		transition: stroke 250ms;
+	}
+	.led:not(.dying) {
+		filter: url(#glow);
+	}
+	:global(.dark) .led:not(.dying) {
+		filter: url(#bloom);
+	}
+	.led.dying {
+		animation: none;
+	}
+	.spill {
+		pointer-events: none;
+		opacity: 0;
+		transition: opacity 160ms;
+	}
+	:global(.dark) .spill {
+		opacity: 1;
+	}
+	:global(.dark) .spill.lose {
+		opacity: 0.18;
+	}
+	:global(.dark) .spill.win {
+		animation: blink 0.55s steps(1, end) infinite;
+	}
+	.led.lose {
+		opacity: 0.18;
+		transition: opacity 400ms;
+	}
+	.led.win {
+		animation: blink 0.55s steps(1, end) infinite;
+	}
+	@keyframes pop {
+		from {
+			opacity: 0;
+			transform: scale(0.85);
+		}
+	}
+	@keyframes blink {
+		50% {
+			opacity: 0.15;
+		}
 	}
 </style>

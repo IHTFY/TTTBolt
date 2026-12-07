@@ -21,7 +21,9 @@ function setup({ controller = {} as unknown, idle = true } = {}) {
 	};
 }
 
-afterEach(() => document.documentElement.classList.remove('launching'));
+afterEach(() => {
+	document.documentElement.classList.remove('launching');
+});
 
 describe('reloadOnUpdate', () => {
 	it('reloads at once when an update takes over and no game is in progress', () => {
@@ -72,7 +74,9 @@ describe('reloadOnUpdate', () => {
 		await Promise.resolve();
 		expect(reload).not.toHaveBeenCalled();
 		root.classList.remove('launching');
-		await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+		await vi.waitFor(() => {
+			expect(reload).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	it('still waits for an empty board after the launch ends', async () => {

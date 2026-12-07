@@ -1,12 +1,36 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
-	import { adFits, adForScreen, type AdSize } from '$lib/adScreens';
-	import { buyer, playAdIsStale, recheckBuyer } from '$lib/ads';
-	import AdSlot from '$lib/components/AdSlot.svelte';
+	import '@fontsource/nunito/latin-600.css';
+	import '@fontsource/nunito/latin-800.css';
+	import { onMount, tick, untrack } from 'svelte';
+	import { AD_BOXES, adFits, resultsAdSize, type AdSize } from '$lib/adScreens';
+	import { AD_SLOT, buyer, playAdIsStale, recheckBuyer, showAd, watchBuyer } from '$lib/ads';
 	import Game from '$lib/components/Game.svelte';
 	import LightSwitch from '$lib/components/LightSwitch.svelte';
 	import PlayAd from '$lib/components/PlayAd.svelte';
-	import { board, gameState, gameWon, handleReset } from '$lib/stores/gameStore';
+	import { boardEmpty, gameState, handleReset, outcome, type Outcome } from '$lib/game';
+	import { watchMode } from '$lib/theme';
+	import { reloadOnUpdate } from '$lib/updates';
+
+	onMount(watchBuyer);
+	onMount(watchMode);
+
+	// Keep the offline copy fresh: look for a new deploy whenever the app comes into view, and
+	// reload once a new version has taken over, but never in the middle of a game: with marks on the
+	// board the reload waits until the board is empty again (a new game).
+	onMount(() => {
+		if (!('serviceWorker' in navigator)) return;
+		const sw = navigator.serviceWorker;
+		const stopReloading = reloadOnUpdate(sw, boardEmpty);
+		const check = () => {
+			if (document.visibilityState === 'visible')
+				void sw.getRegistration().then((r) => r?.update());
+		};
+		document.addEventListener('visibilitychange', check);
+		return () => {
+			stopReloading();
+			document.removeEventListener('visibilitychange', check);
+		};
+	});
 
 	// The Play again button leaves the page with the result, which would drop keyboard focus to the
 	// top of the document. Focus goes to the first cell of the new board instead.
@@ -16,62 +40,58 @@
 		document.querySelector<SVGElement>('[role="button"][aria-label^="Cell 1:"]')?.focus();
 	}
 
-	// One ad per win during this visit. Opening the page on a saved win shows no ad: `won` starts
-	// undefined, so that first value isn't counted. The box's size is chosen once, as the win
-	// appears, so a browser bar sliding away doesn't swap the box for a new one. A window too small
-	// for the results layout with a box, an offline visit (no ad can be requested), or a buyer of
-	// ad-free gets no box and the plain screen. A saved ad-free token counts as a purchase until the
-	// loader has checked it; if it rejects the token while the win is showing, the box comes then,
-	// and if it accepts a token saved during the visit, the box goes.
+	// One ad per win during this visit. Opening the page on a saved win shows no ad: `seen` starts
+	// undefined, so that first win isn't counted. The box's size is chosen once, as the win appears,
+	// from the window and the connection then, so a browser bar sliding away, reconnecting, going
+	// offline or turning the phone before the loader answers doesn't change it. A window too small
+	// for the results layout with a box, or an offline win (no ad can be requested), gets no box and
+	// the plain screen.
 	let wins = 0;
-	let won: typeof $gameWon | undefined;
-	// The box this win could get, chosen as it appears from the window and the connection then, so
-	// reconnecting, going offline or turning the phone before the loader answers doesn't change it.
-	// A new game clears it.
-	let winSize: AdSize | null = null;
-	// The box this win has, with the key its ad is asked for under. The two are set together and
-	// cleared with the win, so the next win's box never starts out with this one's key or size.
-	let box = $state<{ key: string; size: AdSize } | null>(null);
+	let seen: Outcome['kind'] | undefined;
+	let winAd = $state<{ key: string; size: AdSize | null } | null>(null);
 	$effect(() => {
-		const winner = $gameWon;
-		const isBuyer = $buyer;
+		const kind = $outcome.kind;
 		untrack(() => {
-			if (winner && won === null) {
+			if (kind === 'won' && seen === 'playing') {
 				wins++;
-				winSize = adForScreen('results', {
-					buyer: false,
-					online: navigator.onLine,
-					width: innerWidth,
-					height: innerHeight
-				});
+				const size = navigator.onLine ? resultsAdSize(innerWidth, innerHeight) : null;
+				winAd = { key: `win-${String(wins)}`, size };
 				// Ad-free may have been bought in another tab since the last check, or that check may not
-				// have reached the loader. The verdict changes `$buyer`, which runs this effect again.
+				// have reached the loader. The verdict changes `$buyer`, which updates `ad` below.
 				recheckBuyer();
 			}
-			if (!winner) winSize = null;
-			won = winner;
-			// A box needs a connection when it is added, since no ad can be requested offline.
-			box = winSize && !isBuyer && navigator.onLine ? { key: `win-${wins}`, size: winSize } : null;
+			if (kind === 'playing') winAd = null;
+			seen = kind;
 		});
 	});
-	// The results layout goes as soon as the board resets, before the effect above has run.
-	const ad = $derived($gameWon ? box : null);
+	// A saved ad-free token counts as a purchase until the loader has checked it; if it rejects the
+	// token while the win is showing, the box comes then, and if it accepts a token saved during the
+	// visit, the box goes. A box needs a connection when it is added, since no ad can be requested
+	// offline. The results layout goes as soon as the board resets, before the effect above has run.
+	// A move synced from another tab gives a new outcome object. Reading only who won keeps `ad` from
+	// running again for the same win and dropping the box if the connection has gone since.
+	const winner = $derived($outcome.kind === 'won' ? $outcome.winner : null);
+	const ad = $derived(
+		winner && winAd?.size && !$buyer && navigator.onLine
+			? { key: winAd.key, ...AD_BOXES[winAd.size], size: winAd.size }
+			: null
+	);
 
 	// The ad on screen stays as it is, and a new one is never asked for because the window changed. If
 	// the window turns too small for that box (a phone on its side), the box is hidden, label and all,
 	// so it neither breaks the layout nor covers the board; it comes back if the window grows again.
 	let innerWidth = $state(0);
 	let innerHeight = $state(0);
-	const adFitsNow = $derived(ad ? adFits(ad.size, innerWidth, innerHeight) : false);
+	const adFitsNow = $derived(ad !== null && adFits(ad.size, innerWidth, innerHeight));
 
 	// A new game, when the board empties, gets a new ad beside it, unless the last one is under a
 	// minute old: games can be that quick.
 	let playAd = $state(0);
-	let empty: boolean | undefined;
+	let wasEmpty: boolean | undefined;
 	$effect(() => {
-		const now = $board.every((cell) => cell === null);
-		if (now && empty === false && playAdIsStale()) playAd++;
-		empty = now;
+		const empty = $boardEmpty;
+		if (empty && wasEmpty === false && playAdIsStale()) playAd++;
+		wasEmpty = empty;
 	});
 </script>
 
@@ -96,8 +116,8 @@
 			<header>
 				<h1>Infinite Tic-Tac-Toe</h1>
 				<p class="status" aria-live="polite">
-					{#if $gameWon}
-						<span class={$gameWon}>{$gameWon.toUpperCase()}</span> wins!{ad
+					{#if $outcome.kind === 'won'}
+						<span class={$outcome.winner}>{$outcome.winner.toUpperCase()}</span> wins!{ad
 							? ''
 							: ' Press the reset button to play again'}
 					{:else}
@@ -117,17 +137,6 @@
 		<PlayAd game={playAd} hidden={!!ad} />
 	</div>
 
-	<!-- More games belongs to the play screen's footer; a win screen, with an ad or without, links
-	     only Privacy. -->
-	{#snippet links()}
-		<nav class="links">
-			{#if !$gameWon}
-				<a href="https://ihtfy.com/projects/" target="_blank" rel="noopener">More games</a>
-			{/if}
-			<a href="https://ihtfy.com/privacy/" target="_blank" rel="noopener">Privacy</a>
-		</nav>
-	{/snippet}
-
 	{#if ad}
 		<!-- Everything to press comes before the ad, so no control sits beside it or past it. -->
 		<div class="results">
@@ -135,15 +144,70 @@
 				<button class="again" onclick={playAgain}>Play again</button>
 				<LightSwitch inline />
 			</div>
-			<AdSlot adKey={ad.key} size={ad.size} {links} hidden={!adFitsNow} />
+			<!-- The links come first and the box last, 50px or more below them, so no control sits next
+			     to the ad or on its far side; the shared loader adds "Remove ads" beside the Privacy link
+			     in here. A win screen links only Privacy. The box keeps its size whether or not an ad
+			     fills it. Hiding it keeps the ad already loaded, and none is asked for again when the
+			     window grows back. -->
+			<aside>
+				<nav class="links">
+					<a href="https://ihtfy.com/privacy/" target="_blank" rel="noopener">Privacy</a>
+				</nav>
+				<div class="ad" style:display={adFitsNow ? null : 'none'}>
+					<p>Advertisements</p>
+					<div
+						class="box"
+						style:width="{ad.width}px"
+						style:height="{ad.height}px"
+						style:min-height="{ad.height}px"
+						data-ad-slot={AD_SLOT}
+						data-ad-size={ad.size}
+						use:showAd={ad.key}
+					></div>
+				</div>
+			</aside>
 		</div>
 	{:else}
 		<LightSwitch />
-		<div class="pinned">{@render links()}</div>
+		<!-- More games belongs to the play screen's footer only. -->
+		<div class="pinned">
+			<nav class="links">
+				{#if $outcome.kind === 'playing'}
+					<a href="https://ihtfy.com/projects/" target="_blank" rel="noopener">More games</a>
+				{/if}
+				<a href="https://ihtfy.com/privacy/" target="_blank" rel="noopener">Privacy</a>
+			</nav>
+		</div>
 	{/if}
 </main>
 
 <style>
+	/* A small reset: boxes include their borders, and buttons, links and headings take the page's
+	   text styles. */
+	:global(*, ::before, ::after) {
+		box-sizing: border-box;
+		border: 0 solid;
+	}
+	:global(html) {
+		line-height: 1.5;
+		-webkit-text-size-adjust: 100%;
+		-webkit-tap-highlight-color: transparent;
+	}
+	:global(a) {
+		color: inherit;
+		text-decoration: inherit;
+	}
+	:global(button) {
+		margin: 0;
+		padding: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+	:global(svg) {
+		display: block;
+	}
 	:global(html),
 	:global(body) {
 		margin: 0;
@@ -337,6 +401,24 @@
 		align-items: center;
 		justify-content: center;
 		container-type: size;
+	}
+	.results aside {
+		display: grid;
+		justify-items: center;
+		font-size: 0.75rem;
+		font-weight: 600;
+	}
+	.ad {
+		display: grid;
+		justify-items: center;
+		gap: 6px;
+		margin-top: 32px;
+	}
+	.ad p {
+		margin: 0;
+		line-height: 16px;
+		opacity: 0.75;
+		text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 	}
 	.device-wrap {
 		/* keep the 400:460 device fully visible in whatever space is left */
