@@ -103,7 +103,9 @@ function loadSaved(): GameState | null {
 	}
 }
 
-const state = writable(loadSaved() ?? startState());
+// Prerendering has no storage to read.
+const inBrowser = typeof window !== 'undefined';
+const state = writable((inBrowser ? loadSaved() : null) ?? startState());
 
 /** The game in play, as saved. Change it only with `handleClick` and `handleReset`. */
 export const gameState = { subscribe: state.subscribe };
@@ -141,7 +143,7 @@ export function handleClick(cell: number) {
 // Another tab saved a move: take it, so this tab never plays on, or overwrites the save with, a game
 // that is out of date. Events can arrive after a newer save, so read what storage holds now instead
 // of the value the event carries. A cleared or damaged save leaves the game on screen.
-if (typeof window !== 'undefined') {
+if (inBrowser) {
 	addEventListener('storage', (event) => {
 		if (event.key !== KEY) return;
 		const saved = loadSaved();

@@ -9,10 +9,7 @@ type Mode = 'light' | 'dark';
 
 const COLORS: Record<Mode, string> = { light: '#2e9fe0', dark: '#07090d' };
 const inBrowser = typeof window !== 'undefined';
-const lightQuery =
-	inBrowser && typeof window.matchMedia === 'function'
-		? window.matchMedia('(prefers-color-scheme: light)')
-		: undefined;
+const lightQuery = inBrowser ? window.matchMedia('(prefers-color-scheme: light)') : undefined;
 
 function savedMode(): Mode | null {
 	const saved = readStorage(KEY);
@@ -22,7 +19,7 @@ function savedMode(): Mode | null {
 // The prerendered page has the lights on; the visitor's own setting applies once the page loads.
 const systemMode = (): Mode => (!inBrowser || lightQuery?.matches ? 'light' : 'dark');
 
-const saved = writable(savedMode());
+const saved = writable(inBrowser ? savedMode() : null);
 const system = writable(systemMode());
 
 /** The mode in effect: the saved choice, or the system setting when there is none. */

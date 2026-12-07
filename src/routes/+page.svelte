@@ -68,7 +68,8 @@
 	// token while the win is showing, the box comes then, and if it accepts a token saved during the
 	// visit, the box goes. A box needs a connection when it is added, since no ad can be requested
 	// offline. The results layout goes as soon as the board resets, before the effect above has run.
-	// A move synced from another tab gives a new outcome; only a change between playing and won counts.
+	// A move synced from another tab gives a new outcome object. Reading only whether it is won keeps
+	// `ad` from running again then and dropping the box if the connection has gone since the win.
 	const won = $derived($outcome.kind === 'won');
 	const ad = $derived(
 		won && winAd?.size && !$buyer && navigator.onLine
@@ -81,7 +82,7 @@
 	// so it neither breaks the layout nor covers the board; it comes back if the window grows again.
 	let innerWidth = $state(0);
 	let innerHeight = $state(0);
-	const adFitsNow = $derived(ad ? adFits(ad.size, innerWidth, innerHeight) : false);
+	const adFitsNow = $derived(ad !== null && adFits(ad.size, innerWidth, innerHeight));
 
 	// A new game, when the board empties, gets a new ad beside it, unless the last one is under a
 	// minute old: games can be that quick.

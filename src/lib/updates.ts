@@ -21,10 +21,8 @@ export function reloadOnUpdate(
 	let isIdle = false;
 
 	const root = document.documentElement;
-	const launch = new MutationObserver(() => {
-		reloadIfReady();
-	});
-	const reloadIfReady = () => {
+	const launch = new MutationObserver(reloadIfReady);
+	function reloadIfReady() {
 		if (phase !== 'updated' || !isIdle) return;
 		if (root.classList.contains('launching')) {
 			launch.observe(root, { attributeFilter: ['class'] });
@@ -33,7 +31,7 @@ export function reloadOnUpdate(
 		launch.disconnect();
 		phase = 'current';
 		reload();
-	};
+	}
 	const onChange = () => {
 		phase = phase === 'installing' ? 'current' : 'updated';
 		reloadIfReady();

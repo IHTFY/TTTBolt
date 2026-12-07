@@ -17,19 +17,18 @@ export const AD_SLOT = '6470163205';
 // The games-play unit: 300×600 in AdSense; the 160×600 box uses it too.
 export const PLAY_AD_SLOT = '7239875855';
 
-let loader: Promise<void> | null = null;
+let loader: Promise<unknown> | null = null;
 
 // A loader script that ran without setting up `ihtfyAds` counts as one that failed, each time it's asked.
-const loaded = () => window.ihtfyAds ?? Promise.reject(new Error('The ad loader set up nothing'));
+const loaderApi = () =>
+	window.ihtfyAds ?? Promise.reject(new Error('The ad loader set up nothing'));
 
 function load() {
-	loader ??= new Promise<void>((resolve, reject) => {
+	loader ??= new Promise((resolve, reject) => {
 		const script = document.createElement('script');
 		script.async = true;
 		script.src = LOADER;
-		script.addEventListener('load', () => {
-			resolve();
-		});
+		script.addEventListener('load', resolve);
 		script.addEventListener('error', () => {
 			script.remove();
 			loader = null;
@@ -37,7 +36,7 @@ function load() {
 		});
 		document.head.appendChild(script);
 	});
-	return loader.then(loaded);
+	return loader.then(loaderApi);
 }
 
 /** Whether this browser holds an ad-free token, unchecked; the loader checks it. */
@@ -155,18 +154,12 @@ export function showAd(box: HTMLElement, key: string) {
 // The player's first tap or key press, which the ad beside the board waits for
 // instead of the page load. Made on first use, so prerendering never touches
 // the window.
-let firstInput: Promise<void> | null = null;
+let firstInput: Promise<unknown> | null = null;
 
 const afterFirstInput = () =>
-	(firstInput ??= new Promise<void>((resolve) => {
+	(firstInput ??= new Promise((resolve) => {
 		for (const type of ['pointerdown', 'keydown']) {
-			addEventListener(
-				type,
-				() => {
-					resolve();
-				},
-				{ once: true, capture: true }
-			);
+			addEventListener(type, resolve, { once: true, capture: true });
 		}
 	}));
 
