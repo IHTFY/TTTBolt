@@ -298,6 +298,49 @@ describe('results screen ad', () => {
 		expect(document.activeElement?.getAttribute('aria-label')).toBe('Cell 1: empty');
 	});
 
+	describe('a double-tap on Play again', () => {
+		// A tap that ends in a click with a press count, as a finger or mouse gives. The event's own
+		// timestamp is what the page reads, so a test sets it instead of waiting.
+		const tapAt = (target: Element, at: number) => {
+			const click = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
+			Object.defineProperty(click, 'timeStamp', { value: at });
+			target.dispatchEvent(click);
+		};
+		const cell = (n: number) => document.querySelector(`[aria-label^="Cell ${String(n)}:"]`)!;
+
+		it('leaves the new board empty, and a deliberate tap after it places a mark', async () => {
+			const page = await openPage({ token: false });
+			for (const gap of [150, 300, 450]) {
+				page.win();
+				tapAt(document.querySelector('.again')!, 10_000);
+				await tick();
+				// The second tap lands on the cell that took the button's place.
+				tapAt(cell(8), 10_000 + gap);
+				await tick();
+				expect(document.querySelectorAll('[aria-label$=": empty"]')).toHaveLength(9);
+				tapAt(cell(8), 10_000 + 700);
+				await tick();
+				expect(cell(8).getAttribute('aria-label')).toBe('Cell 8: x');
+				document
+					.querySelector<SVGElement>('[aria-label="New game"]')!
+					.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+				await tick();
+			}
+		});
+
+		it('still lets Play again by keyboard be followed at once by a mark', async () => {
+			const page = await openPage({ token: false });
+			page.win();
+			const again = document.querySelector<HTMLButtonElement>('.again')!;
+			// Enter on a focused button clicks with no press count.
+			again.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+			await tick();
+			tapAt(cell(1), performance.now() + 1);
+			await tick();
+			expect(cell(1).getAttribute('aria-label')).toBe('Cell 1: x');
+		});
+	});
+
 	it('does not place a mark from a held Enter key that moved focus to a cell', async () => {
 		const page = await openPage({ token: false });
 		page.win();
