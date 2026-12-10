@@ -32,9 +32,25 @@
 		};
 	});
 
+	// The button leaves the page the moment the board resets, so the second tap of a double-tap lands
+	// on the cell that is now under it. A tap on the button (a click with a press count; Enter and
+	// Space, and assistive tools, click with none) therefore makes the cells ignore clicks for half a
+	// second, by the clicks' own timestamps. A tap after that is a deliberate one.
+	const DOUBLE_TAP_MS = 500;
+	let cellsHeldUntil = 0;
+	function holdCells(event: MouseEvent) {
+		if (
+			event.timeStamp < cellsHeldUntil &&
+			event.target instanceof Element &&
+			event.target.closest('.cell')
+		)
+			event.stopImmediatePropagation();
+	}
+
 	// The Play again button leaves the page with the result, which would drop keyboard focus to the
 	// top of the document. Focus goes to the first cell of the new board instead.
-	async function playAgain() {
+	async function playAgain(event: MouseEvent) {
+		if (event.detail > 0) cellsHeldUntil = event.timeStamp + DOUBLE_TAP_MS;
 		handleReset();
 		await tick();
 		document.querySelector<SVGElement>('[role="button"][aria-label^="Cell 1:"]')?.focus();
@@ -95,7 +111,7 @@
 	});
 </script>
 
-<svelte:window bind:innerWidth bind:innerHeight />
+<svelte:window bind:innerWidth bind:innerHeight onclickcapture={holdCells} />
 
 <svelte:head>
 	<title>Tic-Tac-Toe Bolt</title>
