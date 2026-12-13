@@ -23,6 +23,7 @@ function setup({ controller = {} as unknown, idle = true } = {}) {
 
 afterEach(() => {
 	document.documentElement.classList.remove('launching');
+	vi.useRealTimers();
 });
 
 describe('reloadOnUpdate', () => {
@@ -91,9 +92,6 @@ describe('reloadOnUpdate', () => {
 			expect(page.reload).not.toHaveBeenCalled();
 			return page;
 		}
-		afterEach(() => {
-			vi.useRealTimers();
-		});
 
 		it('reloads once, shortly after, when nobody taps', async () => {
 			const { reload } = await endLaunch();
@@ -141,13 +139,14 @@ describe('reloadOnUpdate', () => {
 	});
 
 	it('does not reload after being stopped during the launch', async () => {
+		vi.useFakeTimers();
 		const root = document.documentElement;
 		root.classList.add('launching');
 		const { takeOver, reload, stop } = setup();
 		takeOver();
 		stop();
 		root.classList.remove('launching');
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		await vi.advanceTimersByTimeAsync(5000);
 		expect(reload).not.toHaveBeenCalled();
 	});
 });
