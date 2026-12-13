@@ -79,6 +79,55 @@ describe('reloadOnUpdate', () => {
 		});
 	});
 
+	// The board takes its first tap the moment the launch ends, so the reload leaves a gap after it.
+	describe('with an update waiting as the launch ends', () => {
+		async function endLaunch() {
+			vi.useFakeTimers();
+			document.documentElement.classList.add('launching');
+			const page = setup();
+			page.takeOver();
+			document.documentElement.classList.remove('launching');
+			await vi.advanceTimersByTimeAsync(10);
+			expect(page.reload).not.toHaveBeenCalled();
+			return page;
+		}
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('reloads once, shortly after, when nobody taps', async () => {
+			const { reload } = await endLaunch();
+			await vi.advanceTimersByTimeAsync(300);
+			expect(reload).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(reload).toHaveBeenCalledTimes(1);
+		});
+
+		it('keeps a tap made then, and reloads once after New game', async () => {
+			const { idleStore, reload } = await endLaunch();
+			idleStore.set(false);
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(reload).not.toHaveBeenCalled();
+			idleStore.set(true);
+			expect(reload).toHaveBeenCalledTimes(1);
+		});
+
+		it('reloads only once when the tap and New game both come within the gap', async () => {
+			const { idleStore, reload } = await endLaunch();
+			idleStore.set(false);
+			idleStore.set(true);
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(reload).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not reload after being stopped within the gap', async () => {
+			const { reload, stop } = await endLaunch();
+			stop();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(reload).not.toHaveBeenCalled();
+		});
+	});
+
 	it('still waits for an empty board after the launch ends', async () => {
 		const root = document.documentElement;
 		root.classList.add('launching');
