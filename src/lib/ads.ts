@@ -6,7 +6,7 @@
 // browser idle. A visitor who may have bought ad-free gets the loader at
 // startup instead (loadForBuyer), so it can hide the ads before they show, and
 // its verdict on the saved purchase decides the layout once it arrives.
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { readStorage } from '$lib/storage';
 
 const LOADER = import.meta.env.VITE_ADS_LOADER || 'https://ihtfy.com/ads/v1.js';
@@ -141,7 +141,11 @@ export function showAd(box: HTMLElement, key: string) {
 	if (!navigator.onLine) return;
 	load().then(
 		(ads) => {
-			if (box.isConnected) ads.show(box, key);
+			if (box.isConnected) {
+				// First, since AdSense must load with what a full-screen ad needs; this game has no sound.
+				ads.prepareBreaks?.({ sound: false });
+				ads.show(box, key);
+			}
 			// The loader that fills the box also hides it for a buyer, so its verdict on the token saved
 			// by now is taken with every ad, even after the checks for a win or a return have stopped
 			// asking for the loader.
@@ -149,6 +153,114 @@ export function showAd(box: HTMLElement, key: string) {
 		},
 		() => {}
 	);
+}
+
+// A full-screen ad adds #google_vignette to the address while it shows and steps Back off it as
+// it closes. A reload or restored tab can bring that hash back with no ad up; drop it while
+// keeping SvelteKit's history state so the next ad's Back stays on the game.
+const AD_HASH = '#google_vignette';
+
+/** Drops a leftover full-screen ad hash at startup without touching the router's history state. */
+export function clearAdHash() {
+	if (location.hash === AD_HASH) {
+		history.replaceState(history.state, '', location.pathname + location.search);
+	}
+}
+
+function breakApi() {
+	if (typeof window === 'undefined') return undefined;
+	const ads = window.ihtfyAds;
+	if (typeof ads?.adBreak !== 'function' || typeof ads.breakReady !== 'function') return undefined;
+	return { breakReady: ads.breakReady, adBreak: ads.adBreak };
+}
+
+/** Whether a full-screen ad may follow Play again. */
+export function breakDue(): boolean {
+	const api = breakApi();
+	return Boolean(api && navigator.onLine && !get(buyer) && api.breakReady());
+}
+
+// An ad blocker can hide the ad once it has started, leaving the game in view and waiting.
+// A press of a game control this long after the start shows that.
+const AD_COVERS_MS = 2000;
+let onBreak = false;
+
+const inGame = (target: EventTarget | null): target is Element =>
+	target instanceof Element && target.closest('main') !== null;
+
+const isControl = (target: Element) => target.closest('button, [role="button"]') !== null;
+
+function shouldSwallow(started: number | undefined, here: () => boolean) {
+	if (started === undefined) return here();
+	return performance.now() - started < AD_COVERS_MS;
+}
+
+function guardClicks(here: () => boolean, startedAt: () => number | undefined, cancel: () => void) {
+	const onClick = (event: MouseEvent) => {
+		if (!inGame(event.target)) return;
+		const started = startedAt();
+		if (shouldSwallow(started, here)) {
+			event.stopPropagation();
+			event.preventDefault();
+			return;
+		}
+		if (started !== undefined && isControl(event.target)) cancel();
+	};
+	addEventListener('click', onClick, { capture: true });
+	return () => {
+		removeEventListener('click', onClick, { capture: true });
+	};
+}
+
+interface BreakHandlers {
+	here: () => boolean;
+	pause?: () => void;
+	resume?: () => void;
+	go: () => void;
+}
+
+/**
+ * Shows a full-screen ad if one is ready, then calls `go`; with none it calls `go` at once.
+ * `pause` runs as the ad starts and `resume` as it ends. If the player has left by then (`here`
+ * is false), the ad is refused or `go` is skipped. Until the ad covers the game, the game takes
+ * no clicks. If it turns out not to cover it, the next control pressed ends the wait and does its
+ * own work instead of `go`.
+ */
+export function breakThen({ here, pause, resume, go }: BreakHandlers) {
+	if (onBreak) return;
+	const api = breakApi();
+	if (!api || !breakDue()) {
+		go();
+		return;
+	}
+	onBreak = true;
+	let over = false;
+	let started: number | undefined;
+	const end = (moveOn: boolean) => {
+		if (over) return;
+		over = true;
+		onBreak = false;
+		stopClicks();
+		if (started !== undefined && resume) resume();
+		if (moveOn && here()) go();
+	};
+	const done = () => {
+		end(true);
+	};
+	const stopClicks = guardClicks(
+		here,
+		() => started,
+		() => {
+			end(false);
+		}
+	);
+	const beforeAd = () => {
+		if (!here()) return false;
+		started = performance.now();
+		pause?.();
+		return undefined;
+	};
+	void api.adBreak({ type: 'next', name: 'play-again', beforeAd, afterAd: done }).then(done, done);
 }
 
 // The player's first tap or key press, which the ad beside the board waits for

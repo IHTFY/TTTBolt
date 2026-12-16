@@ -3,7 +3,17 @@
 	import '@fontsource/nunito/latin-800.css';
 	import { onMount, tick, untrack } from 'svelte';
 	import { AD_BOXES, adFits, resultsAdSize, type AdSize } from '$lib/adScreens';
-	import { AD_SLOT, buyer, playAdIsStale, recheckBuyer, showAd, watchBuyer } from '$lib/ads';
+	import {
+		AD_SLOT,
+		breakDue,
+		breakThen,
+		buyer,
+		clearAdHash,
+		playAdIsStale,
+		recheckBuyer,
+		showAd,
+		watchBuyer
+	} from '$lib/ads';
 	import Game from '$lib/components/Game.svelte';
 	import LightSwitch from '$lib/components/LightSwitch.svelte';
 	import PlayAd from '$lib/components/PlayAd.svelte';
@@ -11,6 +21,14 @@
 	import { watchMode } from '$lib/theme';
 	import { reloadOnUpdate } from '$lib/updates';
 
+	let mounted = false;
+	onMount(() => {
+		mounted = true;
+		clearAdHash();
+		return () => {
+			mounted = false;
+		};
+	});
 	onMount(watchBuyer);
 	onMount(watchMode);
 
@@ -47,35 +65,61 @@
 			event.stopImmediatePropagation();
 	}
 
+	function pauseForAd() {
+		cellsHeldUntil = 0;
+		const active = document.activeElement;
+		if (active instanceof HTMLElement || active instanceof SVGElement) active.blur();
+	}
+
 	// The Play again button leaves the page with the result, which would drop keyboard focus to the
 	// top of the document. Focus goes to the first cell of the new board instead.
-	async function playAgain(event: MouseEvent) {
-		if (event.detail > 0) cellsHeldUntil = event.timeStamp + DOUBLE_TAP_MS;
+	async function startNextGame() {
 		handleReset();
 		await tick();
 		document.querySelector<SVGElement>('[role="button"][aria-label^="Cell 1:"]')?.focus();
 	}
 
+	function playAgain(event: MouseEvent) {
+		if (event.detail > 0) cellsHeldUntil = event.timeStamp + DOUBLE_TAP_MS;
+		if (!breakNext) {
+			void startNextGame();
+			return;
+		}
+		const currentWin = winAd;
+		const currentWinner = winner;
+		breakThen({
+			here: () => mounted && winAd === currentWin && winner === currentWinner,
+			pause: pauseForAd,
+			go: () => {
+				void startNextGame();
+			}
+		});
+	}
+
 	// One ad per win during this visit. Opening the page on a saved win shows no ad: `seen` starts
-	// undefined, so that first win isn't counted. The box's size is chosen once, as the win appears,
-	// from the window and the connection then, so a browser bar sliding away, reconnecting, going
-	// offline or turning the phone before the loader answers doesn't change it. A window too small
-	// for the results layout with a box, or an offline win (no ad can be requested), gets no box and
-	// the plain screen.
+	// undefined, so that first win isn't counted. When a full-screen break is due as the win appears,
+	// the results screen skips its own display box so the two never stack, and asks for the break on
+	// Play again; otherwise the box's size is chosen once from the window and connection then, so a
+	// browser bar sliding away, reconnecting, going offline, or turning the phone before the loader
+	// answers doesn't change it. A window too small for the results layout with a box, or an offline
+	// win (no ad can be requested), gets no box and the plain screen.
 	let wins = 0;
 	let seen: Outcome['kind'] | undefined;
-	let winAd = $state<{ key: string; size: AdSize | null } | null>(null);
+	let winAd = $state<{ key: string; size: AdSize | null; breakNext: boolean } | null>(null);
+	function recordWin() {
+		wins++;
+		const online = navigator.onLine;
+		const wantsBreak = online && breakDue();
+		const size = online && !wantsBreak ? resultsAdSize(innerWidth, innerHeight) : null;
+		winAd = { key: `win-${String(wins)}`, size, breakNext: wantsBreak };
+		// Ad-free may have been bought in another tab since the last check, or that check may not
+		// have reached the loader. The verdict changes `$buyer`, which updates `ad` and `breakNext`.
+		recheckBuyer();
+	}
 	$effect(() => {
 		const kind = $outcome.kind;
 		untrack(() => {
-			if (kind === 'won' && seen === 'playing') {
-				wins++;
-				const size = navigator.onLine ? resultsAdSize(innerWidth, innerHeight) : null;
-				winAd = { key: `win-${String(wins)}`, size };
-				// Ad-free may have been bought in another tab since the last check, or that check may not
-				// have reached the loader. The verdict changes `$buyer`, which updates `ad` below.
-				recheckBuyer();
-			}
+			if (kind === 'won' && seen === 'playing') recordWin();
 			if (kind === 'playing') winAd = null;
 			seen = kind;
 		});
@@ -92,6 +136,8 @@
 			? { key: winAd.key, ...AD_BOXES[winAd.size], size: winAd.size }
 			: null
 	);
+	const breakNext = $derived(Boolean(winner && winAd?.breakNext && !$buyer && navigator.onLine));
+	const results = $derived(ad !== null || breakNext);
 
 	// The ad on screen stays as it is, and a new one is never asked for because the window changed. If
 	// the window turns too small for that box (a phone on its side), the box is hidden, label and all,
@@ -133,7 +179,7 @@
 				<h1>Infinite Tic-Tac-Toe</h1>
 				<p class="status" aria-live="polite">
 					{#if $outcome.kind === 'won'}
-						<span class={$outcome.winner}>{$outcome.winner.toUpperCase()}</span> wins!{ad
+						<span class={$outcome.winner}>{$outcome.winner.toUpperCase()}</span> wins!{results
 							? ''
 							: ' Press the reset button to play again'}
 					{:else}
@@ -153,38 +199,42 @@
 		<PlayAd game={playAd} hidden={!!ad} />
 	</div>
 
-	{#if ad}
+	{#if results}
 		<!-- Everything to press comes before the ad, so no control sits beside it or past it. -->
 		<div class="results">
 			<div class="controls">
 				<button class="again" onclick={playAgain}>Play again</button>
 				<LightSwitch inline />
 			</div>
-			<!-- The links come first and the box last, 50px or more below them, so no control sits next
-			     to the ad or on its far side; the shared loader adds "Remove ads" beside the Privacy link
-			     in here. A win screen links only Privacy. The box keeps its size whether or not an ad
-			     fills it. Hiding it keeps the ad already loaded, and none is asked for again when the
-			     window grows back. -->
-			<aside>
-				<nav class="links">
-					<a href="https://ihtfy.com/privacy/" target="_blank" rel="noopener">Privacy</a>
-				</nav>
-				<div class="ad" style:display={adFitsNow ? null : 'none'}>
-					<p>Advertisements</p>
-					<div
-						class="box"
-						style:width="{ad.width}px"
-						style:height="{ad.height}px"
-						style:min-height="{ad.height}px"
-						data-ad-slot={AD_SLOT}
-						data-ad-size={ad.size}
-						use:showAd={ad.key}
-					></div>
-				</div>
-			</aside>
+			{#if ad}
+				<!-- The links come first and the box last, 50px or more below them, so no control sits next
+				     to the ad or on its far side; the shared loader adds "Remove ads" beside the Privacy link
+				     in here. A win screen links only Privacy. The box keeps its size whether or not an ad
+				     fills it. Hiding it keeps the ad already loaded, and none is asked for again when the
+				     window grows back. -->
+				<aside>
+					<nav class="links">
+						<a href="https://ihtfy.com/privacy/" target="_blank" rel="noopener">Privacy</a>
+					</nav>
+					<div class="ad" style:display={adFitsNow ? null : 'none'}>
+						<p>Advertisements</p>
+						<div
+							class="box"
+							style:width="{ad.width}px"
+							style:height="{ad.height}px"
+							style:min-height="{ad.height}px"
+							data-ad-slot={AD_SLOT}
+							data-ad-size={ad.size}
+							use:showAd={ad.key}
+						></div>
+					</div>
+				</aside>
+			{/if}
 		</div>
 	{:else}
 		<LightSwitch />
+	{/if}
+	{#if !ad}
 		<!-- More games belongs to the play screen's footer only. -->
 		<div class="pinned">
 			<nav class="links">

@@ -37,9 +37,25 @@ async function openPage({ token, online = true }: { token: boolean; online?: boo
 	// Every check waiting on the loader, answered together by `verdict`.
 	const waiting: ((free: boolean) => void)[] = [];
 	const show = vi.fn();
+	const prepareBreaks = vi.fn();
+	const breaks: {
+		ready: boolean;
+		ask?: AdBreakOptions;
+		finish?: (showed: boolean) => void;
+	} = { ready: false };
+	const adBreak = vi.fn((options: AdBreakOptions) => {
+		breaks.ready = false;
+		breaks.ask = options;
+		return new Promise<boolean>((resolve) => {
+			breaks.finish = resolve;
+		});
+	});
 	window.ihtfyAds = {
 		show,
-		adFree: () => new Promise<boolean>((resolve) => waiting.push(resolve))
+		adFree: () => new Promise<boolean>((resolve) => waiting.push(resolve)),
+		prepareBreaks,
+		breakReady: () => breaks.ready,
+		adBreak
 	};
 	// Svelte is imported after the module reset so the page and `mount` share one runtime.
 	const { flushSync, mount, unmount } = await import('svelte');
@@ -52,6 +68,9 @@ async function openPage({ token, online = true }: { token: boolean; online?: boo
 	};
 	return {
 		show,
+		prepareBreaks,
+		adBreak,
+		breaks,
 		goOnline: () => onLine.mockReturnValue(true),
 		goOffline: () => onLine.mockReturnValue(false),
 		// X takes the top row.
@@ -411,5 +430,81 @@ describe('results screen ad', () => {
 		await tick();
 		expect(railBox()?.getAttribute('data-ad-size')).toBe('160x600');
 		vi.unstubAllGlobals();
+	});
+});
+
+describe('full-screen ad breaks on results', () => {
+	it('skips the results display box when a break is due and starts the new game after the break', async () => {
+		vi.stubGlobal('innerWidth', 1536);
+		vi.stubGlobal('innerHeight', 768);
+		const page = await openPage({ token: false });
+		page.breaks.ready = true;
+		page.win();
+		expect(document.querySelector(RESULTS_BOX)).toBeNull();
+		expect(document.querySelector('.results aside')).toBeNull();
+		expect(document.querySelector('.frame aside')!.classList.contains('hidden')).toBe(false);
+		expect([...document.querySelectorAll('main .links a')].map((a) => a.textContent)).toEqual([
+			'Privacy'
+		]);
+		const again = document.querySelector<HTMLButtonElement>('.again')!;
+		again.focus();
+		again.click();
+		expect(page.adBreak).toHaveBeenCalledTimes(1);
+		expect(page.breaks.ask!.type).toBe('next');
+		expect(page.breaks.ask!.beforeAd!()).toBeUndefined();
+		expect(document.activeElement).not.toBe(again);
+		expect(document.querySelector('.again')).not.toBeNull();
+		page.breaks.ask!.afterAd!();
+		page.breaks.finish!(true);
+		await tick();
+		expect(document.querySelector('.again')).toBeNull();
+		expect(document.querySelectorAll('[aria-label$=": empty"]')).toHaveLength(9);
+		expect(document.activeElement?.getAttribute('aria-label')).toBe('Cell 1: empty');
+		vi.unstubAllGlobals();
+	});
+
+	it('never stacks a full-screen break after a results screen that already showed a display box', async () => {
+		const page = await openPage({ token: false });
+		page.win();
+		expect(document.querySelector(RESULTS_BOX)).not.toBeNull();
+		page.breaks.ready = true;
+		document.querySelector<HTMLButtonElement>('.again')!.click();
+		await tick();
+		expect(page.adBreak).not.toHaveBeenCalled();
+		expect(document.querySelectorAll('[aria-label$=": empty"]')).toHaveLength(9);
+	});
+
+	it('refuses the break and skips reset if another tab starts a new game before the ad starts', async () => {
+		const page = await openPage({ token: false });
+		const { flushSync } = await import('svelte');
+		page.breaks.ready = true;
+		page.win();
+		document.querySelector<HTMLButtonElement>('.again')!.click();
+		expect(page.adBreak).toHaveBeenCalledTimes(1);
+		localStorage.setItem(
+			'gameState',
+			JSON.stringify({ x: [null, null, 0], o: [null, null, null], turn: 'o', winner: null })
+		);
+		window.dispatchEvent(new StorageEvent('storage', { key: 'gameState' }));
+		flushSync();
+		expect(page.breaks.ask?.beforeAd?.()).toBe(false);
+		page.breaks.finish?.(false);
+		await tick();
+		expect(document.querySelector('[aria-label^="Cell 1:"]')?.getAttribute('aria-label')).toBe(
+			'Cell 1: x'
+		);
+	});
+
+	it('drops a pending break screen when the player buys ad-free in another tab', async () => {
+		const page = await openPage({ token: false });
+		page.breaks.ready = true;
+		page.win();
+		expect(document.querySelector('.again')).not.toBeNull();
+		localStorage.setItem('ihtfy-ad-free', 'bought');
+		document.dispatchEvent(new Event('visibilitychange'));
+		await page.verdict(true);
+		expect(document.querySelector('.again')).toBeNull();
+		expect(document.querySelector(RESULTS_BOX)).toBeNull();
+		expect(page.adBreak).not.toHaveBeenCalled();
 	});
 });
