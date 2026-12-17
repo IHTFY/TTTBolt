@@ -282,3 +282,57 @@ test('buying ad-free mid-game prevents both the results ad and any break request
 	await expect(page.getByRole('button', { name: 'Play again' })).toHaveCount(0);
 	expect(await page.evaluate(() => (window as StubWindow).__asked)).toBe(0);
 });
+
+async function expectNoResultsOverlap(page: Page) {
+	const device = (await page.locator('.device').boundingBox())!;
+	const reset = (await page.getByRole('button', { name: 'New game' }).boundingBox())!;
+	const again = (await page.getByRole('button', { name: 'Play again' }).boundingBox())!;
+	expect(device.y + device.height).toBeLessThanOrEqual(again.y);
+	expect(reset.y + reset.height).toBeLessThanOrEqual(again.y);
+}
+
+test('wide desktop break-due win screen hides the side rail and keeps Play again clear of the board', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1390, height: 700 });
+	await withBreaks(page);
+	await page.goto('/');
+
+	const rail = page.locator('.frame aside');
+	await expect(rail).toBeVisible();
+
+	await winGame(page);
+	await expect(rail).toBeHidden();
+	await expect
+		.poll(() => page.evaluate(() => (window as StubWindow).__prepared?.length ?? 0))
+		.toBeGreaterThan(0);
+	await resetWithKeyboard(page);
+	await expect(rail).toBeVisible();
+
+	await setBreakReady(page, true);
+	await winGame(page);
+	await expect(page.locator(RESULTS_BOX)).toHaveCount(0);
+	await expect(rail).toBeHidden();
+	await expect(page.getByRole('link', { name: 'Privacy' })).toBeVisible();
+	await expectNoResultsOverlap(page);
+
+	// The center of New game stays unobstructed at 1390×700.
+	const reset = page.getByRole('button', { name: 'New game' });
+	await expect(reset).toBeVisible();
+	const resetBox = (await reset.boundingBox())!;
+	const hit = await page.evaluate(
+		({ x, y }) => document.elementFromPoint(x, y)?.closest('[aria-label="New game"]') !== null,
+		{ x: resetBox.x + resetBox.width / 2, y: resetBox.y + resetBox.height / 2 }
+	);
+	expect(hit).toBe(true);
+
+	// The wider 300×600 rail breakpoint stays clear as well.
+	await page.setViewportSize({ width: 1536, height: 768 });
+	await expect(rail).toBeHidden();
+	await expectNoResultsOverlap(page);
+
+	// Clicking New game starts the next game and brings the side rail back.
+	await reset.click();
+	await expect(page.locator('.status')).toContainText('X to move');
+	await expect(rail).toBeVisible();
+});

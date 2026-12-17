@@ -7,8 +7,9 @@
 	import { PLAY_AD_SLOT, buyer, showPlayAd } from '$lib/ads';
 
 	// A new box, so a new ad, comes only with a new `game` or a new size, never on a timer.
-	// `hidden` folds the rail away while the results screen shows its own box, so the two never
-	// overlap or compete; the box stays mounted, so it isn't asked for a new ad when the rail returns.
+	// `hidden` folds the rail away while the results screen is up, so it neither pushes the board
+	// behind the results controls nor competes with a results box; the box stays mounted, so it
+	// isn't asked for a new ad when the rail returns.
 	let { game, hidden = false }: { game: number; hidden?: boolean } = $props();
 
 	// The slot's width from the styles below: 160 or 300, or 0 where the ad doesn't fit.
