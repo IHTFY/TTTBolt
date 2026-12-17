@@ -196,7 +196,7 @@
 			</div>
 		</div>
 
-		<PlayAd game={playAd} hidden={!!ad} />
+		<PlayAd game={playAd} hidden={results} />
 	</div>
 
 	{#if results}

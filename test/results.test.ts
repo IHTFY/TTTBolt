@@ -442,7 +442,7 @@ describe('full-screen ad breaks on results', () => {
 		page.win();
 		expect(document.querySelector(RESULTS_BOX)).toBeNull();
 		expect(document.querySelector('.results aside')).toBeNull();
-		expect(document.querySelector('.frame aside')!.classList.contains('hidden')).toBe(false);
+		expect(document.querySelector('.frame aside')!.classList.contains('hidden')).toBe(true);
 		expect([...document.querySelectorAll('main .links a')].map((a) => a.textContent)).toEqual([
 			'Privacy'
 		]);
@@ -458,6 +458,7 @@ describe('full-screen ad breaks on results', () => {
 		page.breaks.finish!(true);
 		await tick();
 		expect(document.querySelector('.again')).toBeNull();
+		expect(document.querySelector('.frame aside')!.classList.contains('hidden')).toBe(false);
 		expect(document.querySelectorAll('[aria-label$=": empty"]')).toHaveLength(9);
 		expect(document.activeElement?.getAttribute('aria-label')).toBe('Cell 1: empty');
 		vi.unstubAllGlobals();
