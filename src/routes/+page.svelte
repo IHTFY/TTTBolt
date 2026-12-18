@@ -371,7 +371,10 @@
 		opacity: 0.75;
 		transition: opacity 160ms;
 	}
+	/* inline-block keeps the padding in the row's height when the shared loader wraps the links in a
+	   span, where a plain inline link's vertical padding would add nothing. */
 	.links a {
+		display: inline-block;
 		padding: 4px 0;
 		text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 		color: #fff;
