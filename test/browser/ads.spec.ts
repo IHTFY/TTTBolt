@@ -321,7 +321,7 @@ test('wide desktop break-due win screen hides the side rail and keeps Play again
 	await expect(reset).toBeVisible();
 	const resetBox = (await reset.boundingBox())!;
 	const hit = await page.evaluate(
-		({ x, y }) => document.elementFromPoint(x, y)?.closest('[aria-label="New game"]') !== null,
+		({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('[aria-label="New game"]')),
 		{ x: resetBox.x + resetBox.width / 2, y: resetBox.y + resetBox.height / 2 }
 	);
 	expect(hit).toBe(true);
