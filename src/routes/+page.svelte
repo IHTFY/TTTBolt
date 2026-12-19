@@ -2,6 +2,7 @@
 	import '@fontsource/nunito/latin-600.css';
 	import '@fontsource/nunito/latin-800.css';
 	import { onMount, tick, untrack } from 'svelte';
+	import { get } from 'svelte/store';
 	import { AD_BOXES, adFits, resultsAdSize, type AdSize } from '$lib/adScreens';
 	import {
 		AD_SLOT,
@@ -85,10 +86,11 @@
 			void startNextGame();
 			return;
 		}
-		const currentWin = winAd;
-		const currentWinner = winner;
+		// Another tab can reset the shared game and finish a new one, with the same winner, while the
+		// ad is up. Every saved change gives a new game object, so only the game this ad followed counts.
+		const wonGame = get(gameState);
 		breakThen({
-			here: () => mounted && winAd === currentWin && winner === currentWinner,
+			here: () => mounted && get(gameState) === wonGame,
 			pause: pauseForAd,
 			go: () => {
 				void startNextGame();
