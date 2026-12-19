@@ -98,6 +98,13 @@
 		});
 	}
 
+	// The board's own New game button, after a win with a break due, asks for the break as Play again
+	// does, so it neither skips the ad nor slips past the clicks held back while the ad starts.
+	function resetBoard(event: MouseEvent) {
+		if (breakNext) playAgain(event);
+		else handleReset();
+	}
+
 	// One ad per win during this visit. Opening the page on a saved win shows no ad: `seen` starts
 	// undefined, so that first win isn't counted. When a full-screen break is due as the win appears,
 	// the results screen skips its own display box so the two never stack, and asks for the break on
@@ -193,7 +200,7 @@
 
 			<div class="stage">
 				<div class="device-wrap">
-					<Game />
+					<Game onreset={resetBoard} />
 				</div>
 			</div>
 		</div>

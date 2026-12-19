@@ -2,6 +2,9 @@
 	import { onMount } from 'svelte';
 	import { board, handleClick, handleReset, gameState, outcome } from '$lib/game';
 
+	// The page swaps in its own reset after a win, when a full-screen ad is due before the next game.
+	let { onreset = handleReset }: { onreset?: (event: MouseEvent) => void } = $props();
+
 	// cell centres on the 400 x 460 device canvas
 	const cells = Array.from({ length: 9 }, (_, i) => ({
 		x: 100 + (i % 3) * 100,
@@ -34,9 +37,16 @@
 	}
 
 	// Enter or Space works a control, once per press: a held key doesn't repeat it.
-	const onActivate = (action: () => void) => (event: KeyboardEvent) => {
-		if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) action();
+	const onActivate = (action: (event: KeyboardEvent) => void) => (event: KeyboardEvent) => {
+		if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) action(event);
 	};
+	// Enter or Space on New game clicks it, as on a real button, so a page that holds back clicks
+	// while a full-screen ad is starting holds back the key too.
+	const clickOnKey = onActivate((event) => {
+		event.currentTarget?.dispatchEvent(
+			new MouseEvent('click', { bubbles: true, cancelable: true })
+		);
+	});
 
 	// A fresh launch of the installed app opens on a copy of the launch screen (src/app.html). Its
 	// icon's board lands on this board's glass while the yellow tile melts into the case, and the
@@ -191,8 +201,8 @@
 		tabindex="0"
 		aria-label="New game"
 		transform="translate(334 398)"
-		onclick={handleReset}
-		onkeydown={onActivate(handleReset)}
+		onclick={onreset}
+		onkeydown={clickOnKey}
 	>
 		<rect x="-30" y="-24" width="60" height="48" fill="transparent" />
 		<circle r="15" fill="#e3b400" />

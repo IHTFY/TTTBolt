@@ -252,6 +252,41 @@ test('a newer game another tab won while the ad is up stays when the ad closes',
 	expect(await page.evaluate(() => localStorage.getItem('gameState'))).toContain('[6,7,8]');
 });
 
+test('the board New game button asks for a due break and is held back while it starts', async ({
+	page
+}) => {
+	await withBreaks(page);
+	await page.goto('/');
+	await winGame(page);
+	await expect.poll(() => page.evaluate(() => (window as StubWindow).__prepared?.length)).toBe(1);
+	await resetWithKeyboard(page);
+
+	await setBreakReady(page, true);
+	await winGame(page);
+	const reset = page.getByRole('button', { name: 'New game' });
+	await reset.click();
+	expect(await page.evaluate(() => (window as StubWindow).__asked)).toBe(1);
+	await expect(page.locator('.status')).toContainText('X wins!');
+
+	// Enter on New game before the ad covers the page does nothing, as a click would.
+	await reset.press('Enter');
+	await expect(page.locator('.status')).toContainText('X wins!');
+	await expect(page.getByRole('button', { name: 'Play again' })).toBeVisible();
+
+	await page.evaluate(() => {
+		(window as StubWindow).__break!.start();
+		(window as StubWindow).__break!.end();
+	});
+	await expect(page.locator('.status')).toContainText('X to move');
+	await expect(page.locator('[aria-label$=": empty"]')).toHaveCount(9);
+	expect(await page.evaluate(() => (window as StubWindow).__asked)).toBe(1);
+
+	// With no break due, Enter on New game starts a new game at once.
+	await page.getByRole('button', { name: 'Cell 1: empty' }).click();
+	await reset.press('Enter');
+	await expect(page.locator('[aria-label$=": empty"]')).toHaveCount(9);
+});
+
 test('a reload with a leftover #google_vignette strips it and keeps later breaks working', async ({
 	page
 }) => {
@@ -367,8 +402,13 @@ test('wide desktop break-due win screen hides the side rail and keeps Play again
 	await expect(rail).toBeHidden();
 	await expectNoResultsOverlap(page);
 
-	// Clicking New game starts the next game and brings the side rail back.
+	// Clicking New game asks for the due break like Play again; the next game and the side rail come
+	// back when it ends.
 	await reset.click();
+	expect(await page.evaluate(() => (window as StubWindow).__asked)).toBe(1);
+	await page.evaluate(() => {
+		(window as StubWindow).__break!.end();
+	});
 	await expect(page.locator('.status')).toContainText('X to move');
 	await expect(rail).toBeVisible();
 });
