@@ -216,6 +216,42 @@ test('leaving the win screen before the ad starts refuses the ad and keeps the n
 	await expect(page.getByRole('button', { name: 'Cell 1: x' })).toBeVisible();
 });
 
+test('a newer game another tab won while the ad is up stays when the ad closes', async ({
+	page
+}) => {
+	await withBreaks(page);
+	await page.goto('/');
+	await winGame(page);
+	await expect.poll(() => page.evaluate(() => (window as StubWindow).__prepared?.length)).toBe(1);
+	await resetWithKeyboard(page);
+
+	await setBreakReady(page, true);
+	await winGame(page);
+	await page.getByRole('button', { name: 'Play again' }).click();
+	await page.evaluate(() => {
+		(window as StubWindow).__break!.start();
+	});
+
+	// Another tab resets and X wins again on the bottom row. Its reset and its moves arrive here only
+	// after its last save, so each one reads the finished game and X is still the winner.
+	await page.evaluate(() => {
+		localStorage.setItem(
+			'gameState',
+			JSON.stringify({ x: [6, 7, 8], o: [null, 0, 1], turn: 'o', winner: 'x' })
+		);
+		window.dispatchEvent(new StorageEvent('storage', { key: 'gameState' }));
+		window.dispatchEvent(new StorageEvent('storage', { key: 'gameState' }));
+	});
+	await expect(page.getByRole('button', { name: 'Cell 7: x' })).toBeVisible();
+
+	await page.evaluate(() => {
+		(window as StubWindow).__break!.end();
+	});
+	await expect(page.locator('.status')).toContainText('X wins!');
+	await expect(page.getByRole('button', { name: 'Cell 9: x' })).toBeVisible();
+	expect(await page.evaluate(() => localStorage.getItem('gameState'))).toContain('[6,7,8]');
+});
+
 test('a reload with a leftover #google_vignette strips it and keeps later breaks working', async ({
 	page
 }) => {
